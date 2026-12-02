@@ -1,3 +1,3 @@
-# Python package
+# kanon
 
-The `kanon` distribution on PyPI: the `kanon` command and the pytest plugin.
+The `kanon` command, the pytest plugin and the MkDocs plugin.

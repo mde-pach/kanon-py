@@ -25,7 +25,7 @@ jobs:
       - name: Install the package and the documentation tools
         run: |
           uv venv --python 3.12 .venv
-          uv pip install --python .venv/bin/python maturin -e ".[mkdocs]" --group docs
+          uv pip install --python .venv/bin/python maturin --group docs
           VIRTUAL_ENV=$PWD/.venv .venv/bin/maturin develop
       - name: Run the scenarios and write the pages
         run: .venv/bin/pytest compatibility --kanon-pages

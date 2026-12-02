@@ -7,7 +7,7 @@ to a commit of [mde-pach/kanon](https://github.com/mde-pach/kanon).
 git clone --recurse-submodules https://github.com/mde-pach/kanon-py
 cd kanon-py
 uv venv .venv
-uv pip install --python .venv/bin/python maturin -e ".[mkdocs]" --group docs
+uv pip install --python .venv/bin/python maturin --group docs
 VIRTUAL_ENV=$PWD/.venv .venv/bin/maturin develop
 ```
 
