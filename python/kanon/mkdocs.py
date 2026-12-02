@@ -1,6 +1,6 @@
 """The MkDocs plugin: renders Kanon's documentation model for Material for MkDocs.
 
-How to set it up is in the guide "Building the documentation site".
+How to set it up is in the guide [Building the documentation site](https://mde-pach.github.io/kanon-py/docs/guides/documentation-site/).
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ README_LINK = re.compile(r"\]\(([^)#\s]+)(#[^)\s]*)?\)")
 class KanonConfig(Config):  # type: ignore[no-untyped-call]  # MkDocs' Config is untyped
     """The plugin's options."""
 
-    pages = config_options.Optional(config_options.Type(str))
+    pages: config_options.Optional[str] = config_options.Optional(config_options.Type(str))
     """The model to render. Defaults to ``pages.json`` in the project's ``[docs] output`` folder."""
 
 

@@ -34,12 +34,7 @@ kanon = "kanon.mkdocs:KanonPlugin"
 
 [project.optional-dependencies]
 # The MkDocs adapter: `pip install "kanon[mkdocs]"`, then `plugins: [kanon]` in mkdocs.yml.
-mkdev = [
-    "datamodel-code-generator>=0.107",
-    "mypy>=1.20",
-    "ruff>=0.14",
-]
-docs = [
+mkdocs = [
     "mkdocs-material>=9.8.2",
     "mkdocstrings-python>=2.0.11",
 ]

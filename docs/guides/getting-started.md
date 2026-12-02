@@ -9,7 +9,8 @@ core, which takes a few minutes and needs [Rust](https://rustup.rs):
 pip install "kanon @ git+https://github.com/mde-pach/kanon-py"
 ```
 
-pytest comes with it.
+It needs Python 3.11 or later; pytest comes with it. The pytest plugin stays off in a project
+without a `kanon.toml`.
 
 ## Declare the project
 
@@ -74,6 +75,19 @@ kanon check
 pytest runs every scenario. A unit scenario runs only its own folder's code, not its
 subfolders' or any other folder's, and opens no network connection; an integration scenario may
 connect to the project's own hosts, `local_hosts` in `kanon.toml`.
+
+When the code under test calls another folder, the unit scenario replaces that code: injected
+where the code takes it as an argument, patched where it does not. Here `shop/cart.py` imports
+`shop.pricing.rates`, which the step patches with pytest's `monkeypatch`:
+
+```python
+from shop import cart
+
+
+@given("prices are fixed")
+def _(monkeypatch):
+    monkeypatch.setattr(cart, "rates", lambda item: 2)
+```
 
 `kanon check` checks the folders, the imports of steps, the decision records, the links and the
 doc comments, in the docstring style set by `[tool.pydoclint]` in `pyproject.toml`. It prints

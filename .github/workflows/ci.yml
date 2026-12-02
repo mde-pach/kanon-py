@@ -25,7 +25,8 @@ jobs:
         run: |
           uv venv --python 3.12 .venv
           uv pip install --python .venv/bin/python maturin --group dev --group docs
-          VIRTUAL_ENV=$PWD/.venv .venv/bin/maturin develop
+          # The mkdocs extra, as the documentation-site guide installs it.
+          VIRTUAL_ENV=$PWD/.venv .venv/bin/maturin develop --extras mkdocs
       - name: Types of the documentation model are generated from the core's schema
         run: |
           PATH=$PWD/.venv/bin:$PATH scripts/generate-model.sh
