@@ -70,6 +70,19 @@ class ExamplesBlock(TypedDict):
     rows: list[list[str]]
 
 
+class ImplementationBlock(TypedDict):
+    """
+    The code of a step definition or a fixture, without its doc comment, shown collapsed.
+    """
+
+    type: Literal['implementation']
+    language: str
+    """
+    `python` or `typescript`.
+    """
+    code: str
+
+
 class TextInline(TypedDict):
     """
     A piece of text in a line.
@@ -384,6 +397,7 @@ Block: TypeAlias = (
     | CardsBlock
     | FixturesBlock
     | DefinitionBlock
+    | ImplementationBlock
     | ApiBlock
     | DecisionBlock
     | LinksBlock

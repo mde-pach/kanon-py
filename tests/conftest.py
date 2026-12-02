@@ -24,7 +24,7 @@ from kanon.__main__ import main
 from kanon.steps import _parameter_count
 
 if TYPE_CHECKING:
-    from kanon._model import FixtureLine, Inline, Page, Site, StepLine
+    from kanon._model import Block, FixtureLine, Inline, Page, Site, StepLine
 
 
 @dataclass
@@ -144,7 +144,7 @@ import os
 from kanon import given, then, when
 
 
-def _log(keyword, expression, values):
+def _log(keyword: str, expression: str, values: list[object]) -> None:
     with open(os.environ["KANON_STEP_LOG"], "a", encoding="utf-8") as log:
         log.write(f"{keyword} {expression} {json.dumps(values, separators=(',', ':'))}\\n")
 """
@@ -160,11 +160,12 @@ def _(folder: str, datatable: list[list[str]], sample: Sample) -> None:
     lines = [LOGGING]
     for index, (keyword, expression) in enumerate(datatable[1:]):
         names = [f"value_{n}" for n in range(_parameter_count(expression))]
-        parameters = ", ".join([*names, "datatable=None", "docstring=None"])
+        typed = [f"{name}: object" for name in names]
+        parameters = ", ".join([*typed, "datatable: list[list[str]] | None = None", "docstring: str | None = None"])
         lines.append(
             f"\n@{keyword.lower()}({expression!r})\n"
-            f"def step_{index}({parameters}):\n"
-            f"    values = [{', '.join(names)}]\n"
+            f"def step_{index}({parameters}) -> None:\n"
+            f"    values: list[object] = [{', '.join(names)}]\n"
             "    values += [argument for argument in (datatable, docstring) if argument is not None]\n"
             f"    _log({keyword!r}, {expression!r}, values)\n"
         )
@@ -177,7 +178,7 @@ def _(folder: str, datatable: list[list[str]], sample: Sample) -> None:
 def _(name: str, folder: str, doc: str, sample: Sample) -> None:
     sample.write(
         f"{folder}/fixtures_{name}.py",
-        f"import pytest\n\n\n@pytest.fixture\ndef {name}():\n    {doc!r}\n    return []\n",
+        f"import pytest\n\n\n@pytest.fixture\ndef {name}() -> list[str]:\n    {doc!r}\n    return []\n",
     )
 
 
@@ -185,7 +186,9 @@ def _(name: str, folder: str, doc: str, sample: Sample) -> None:
 def _(expression: str, folder: str, fixture: str, sample: Sample) -> None:
     sample.write(
         f"{folder}/steps_{fixture}.py",
-        f"from kanon import given\n\n\n@given({expression!r})\ndef _({fixture}):\n    assert {fixture} == []\n",
+        f"from kanon import given\n\n\n@given({expression!r})\ndef _({fixture}: list[str]) -> None:\n"
+        f'    """Starts from the {fixture}, still empty."""\n'
+        f"    assert {fixture} == []\n",
     )
 
 
@@ -196,7 +199,7 @@ def _(expression: str, folder: str, host: str, sample: Sample) -> None:
         f"{folder}/steps_{sample.step_files}.py",
         "import socket\n\nfrom kanon import when\n\n\n"
         f"@when({expression!r})\n"
-        "def _():\n"
+        "def _() -> None:\n"
         f"    with socket.create_connection(({host!r}, 80), timeout=1):\n"
         "        pass\n",
     )
@@ -209,7 +212,7 @@ def _(expression: str, folder: str, sample: Sample) -> None:
         f"{folder}/steps_{sample.step_files}.py",
         "import socket\n\nfrom kanon import when\n\n\n"
         f"@when({expression!r})\n"
-        "def _():\n"
+        "def _() -> None:\n"
         "    with socket.socket() as server:\n"
         '        server.bind(("127.0.0.1", 0))\n'
         "        server.listen()\n"
@@ -221,10 +224,11 @@ def _(expression: str, folder: str, sample: Sample) -> None:
 @given("code in {string} that calls code in {string}")
 def _(caller: str, callee: str, sample: Sample) -> None:
     sample.ensure_packages(callee)
-    sample.write(f"{callee}/rates.py", "def rate():\n    return 2\n")
+    sample.write(f"{callee}/rates.py", "def rate() -> int:\n    return 2\n")
     sample.write(
         f"{caller}/cart.py",
-        f"from {sample.package(callee)} import rates\n\n\ndef price(count):\n    return count * rates.rate()\n",
+        f"from {sample.package(callee)} import rates\n\n\n"
+        "def price(count: int) -> int:\n    return count * rates.rate()\n",
     )
 
 
@@ -235,7 +239,7 @@ def _(expression: str, folder: str, code: str, sample: Sample) -> None:
         f"{folder}/steps_{sample.step_files}.py",
         f"from kanon import when\nfrom {sample.package(code)} import cart\n\n\n"
         f"@when({expression!r})\n"
-        "def _():\n"
+        "def _() -> None:\n"
         "    assert cart.price(2) == 4\n",
     )
 
@@ -249,7 +253,7 @@ def _(expression: str, folder: str, code: str, replaced: str, sample: Sample) ->
         "from unittest import mock\n\n"
         f"from kanon import when\nfrom {sample.package(code)} import cart\n\n\n"
         f"@when({expression!r})\n"
-        "def _():\n"
+        "def _() -> None:\n"
         '    with mock.patch.object(cart, "rates", mock.Mock(rate=lambda: 3)):\n'
         "        assert cart.price(2) == 6\n",
     )
@@ -415,6 +419,37 @@ def _(title: str, docstring: str, sample: Sample) -> None:
     if following is not None and following["type"] == "fixtures":
         lines.extend(_fixture_lines(following["items"]))
     assert "\n".join(lines) == docstring.rstrip("\n")
+
+
+def _implementation_after(blocks: list[Block], index: int) -> str:
+    following = blocks[index + 1] if index + 1 < len(blocks) else None
+    assert following is not None, "no implementation"
+    assert following["type"] == "implementation", following
+    return following["code"]
+
+
+@then("the step definition {string} shows its code, without its doc comment")
+def _(expression: str, sample: Sample) -> None:
+    for page in _model(sample)["pages"]:
+        for index, block in enumerate(page["blocks"]):
+            if block["type"] == "definition" and block["expression"] == expression:
+                code = _implementation_after(page["blocks"], index)
+                doc = block.get("doc")
+                assert expression in code, code
+                assert doc, "the step definition has no doc comment"
+                assert doc not in code, code
+                return
+    message = f"no step definition {expression!r}"
+    raise AssertionError(message)
+
+
+@then("the page {string} shows its code, without its doc comment")
+def _(title: str, sample: Sample) -> None:
+    blocks = _page(sample, title)["blocks"]
+    doc = next(block["text"] for block in blocks if block["type"] == "markdown")
+    code = next(block["code"] for block in blocks if block["type"] == "implementation")
+    assert title in code, code
+    assert doc not in code, code
 
 
 @then("the decision list shows:")

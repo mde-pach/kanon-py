@@ -128,6 +128,7 @@ class Fixture:
 
     name: str
     path: str | None
+    line: int | None
     scope: str
     uses: list[str]
     doc: str | None
@@ -250,6 +251,7 @@ class Report:
         self.fixtures[name] = Fixture(
             name=name,
             path=relative,
+            line=inspect.getsourcelines(function)[1] if relative else None,
             scope=definition.scope,
             uses=uses,
             doc=inspect.getdoc(function) if relative else None,

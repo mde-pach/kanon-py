@@ -38,7 +38,15 @@ if TYPE_CHECKING:
     )
 
 STYLESHEET = "assets/kanon.css"
-EXTENSIONS = ("attr_list", "md_in_html", "admonition", "tables", "pymdownx.details", "pymdownx.superfences")
+EXTENSIONS = (
+    "attr_list",
+    "md_in_html",
+    "admonition",
+    "tables",
+    "pymdownx.details",
+    "pymdownx.highlight",
+    "pymdownx.superfences",
+)
 MARKDOWN_SPECIAL = "\\`*_[]<>#|{}"
 FORMAT = 2
 README_LINK = re.compile(r"\]\(([^)#\s]+)(#[^)\s]*)?\)")
@@ -318,7 +326,8 @@ def _fixture_list(page_id: str, items: list[FixtureLine], depth: int = 0) -> str
 
 def _table(header: list[str], rows: list[list[str]]) -> str:
     def row(cells: list[str]) -> str:
-        return "| " + " | ".join(_escape(cell) for cell in cells) + " |\n"
+        # A cell may hold a line break (Gherkin's \n): it stays inside its cell.
+        return "| " + " | ".join(_escape(cell).replace("\n", "<br>") for cell in cells) + " |\n"
 
     return row(header) + "| " + " | ".join("---" for _ in header) + " |\n" + "".join(row(cells) for cells in rows)
 
@@ -352,6 +361,11 @@ def _block(page: Page, block: Block, ids: set[str], *, api: bool) -> str:  # noq
             return _steps(page_id, block["steps"])
         case "paragraph":
             return _inlines(page_id, block["text"]) + "\n\n"
+        case "implementation":
+            # Collapsed, as mkdocstrings shows source code; Pygments highlights it.
+            fence = "`" * max([3, *(len(run) + 1 for run in re.findall(r"`+", block["code"]))])
+            body = _indent(f"{fence}{block['language']}\n{block['code']}\n{fence}", 4)
+            return f'??? quote "Implementation"\n\n{body}\n\n'
         case "examples":
             return f"{_escape(block['title'])}\n{{: .kanon-label }}\n\n" + _table(block["header"], block["rows"]) + "\n"
         case "entries":

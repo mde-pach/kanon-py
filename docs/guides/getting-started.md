@@ -56,12 +56,12 @@ from shop.cart import Cart
 
 
 @given("a new cart", target_fixture="cart")
-def _():
+def _() -> Cart:
     return Cart()
 
 
 @then("the cart holds {int} items")
-def _(count, cart):
+def _(count: int, cart: Cart) -> None:
     assert len(cart) == count
 ```
 
@@ -81,11 +81,14 @@ where the code takes it as an argument, patched where it does not. Here `shop/ca
 `shop.pricing.rates`, which the step patches with pytest's `monkeypatch`:
 
 ```python
+import pytest
+from kanon import given
+
 from shop import cart
 
 
 @given("prices are fixed")
-def _(monkeypatch):
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cart, "rates", lambda item: 2)
 ```
 
