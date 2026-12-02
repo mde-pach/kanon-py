@@ -23,12 +23,24 @@ from kanon._project import load
 if TYPE_CHECKING:
     from mkdocs.config.defaults import MkDocsConfig
 
-    from kanon._model import Block, Inline, NavItem, Page, Site, StepArgument, StepLine, Target
+    from kanon._model import (
+        Block,
+        Entry,
+        FixtureLine,
+        Generated,
+        Inline,
+        NavItem,
+        Page,
+        Site,
+        StepArgument,
+        StepLine,
+        Target,
+    )
 
 STYLESHEET = "assets/kanon.css"
-EXTENSIONS = ("attr_list", "md_in_html", "admonition", "pymdownx.details", "pymdownx.superfences")
+EXTENSIONS = ("attr_list", "md_in_html", "admonition", "tables", "pymdownx.details", "pymdownx.superfences")
 MARKDOWN_SPECIAL = "\\`*_[]<>#|{}"
-FORMAT = 1
+FORMAT = 2
 README_LINK = re.compile(r"\]\(([^)#\s]+)(#[^)\s]*)?\)")
 
 
@@ -104,7 +116,7 @@ class KanonPlugin(BasePlugin[KanonConfig]):  # type: ignore[no-untyped-call]  # 
         ids = {page["id"] for page in self.site["pages"]}
         api = "mkdocstrings" in config.plugins
         for page in self.site["pages"]:
-            content = _render(page, ids, api=api)
+            content = _render(page, ids, api=api, generated=self.site["generated"])
             files.append(File.generated(config, page["id"] + ".md", content=content))
         css = (Path(__file__).parent / "kanon.css").read_text(encoding="utf-8")
         files.append(File.generated(config, STYLESHEET, content=css))
@@ -239,26 +251,76 @@ def _steps(page_id: str, steps: list[StepLine]) -> str:
         text = _inlines(page_id, step["text"])
         definition = step.get("definition")
         if definition:
-            text = f"[{text}](#{definition})"
+            text = f"[{text}]({_markdown_link(page_id, definition)})"
         out.append(f"- **{_escape(step['keyword'])}** {text}\n{_argument(step.get('argument'))}\n")
     return "".join(out)
 
 
-def _readme_links(page_id: str, text: str, ids: set[str]) -> str:
-    """Point links to a README at the page it gives a title to: Home, or its folder's page."""
+def _readme_links(page: Page, text: str, ids: set[str]) -> str:
+    """Point links to a README at the page it opens: Home, or its folder's area page."""
+    page_id = page["id"]
+    source = page.get("source")
+    base = posixpath.dirname(source) if source else posixpath.dirname(page_id)
 
     def replace(match: re.Match[str]) -> str:
         target, anchor = match.group(1), match.group(2) or ""
         if "://" in target or not target.endswith("README.md"):
             return match.group(0)
-        here = posixpath.dirname(page_id)
-        folder = posixpath.dirname(posixpath.normpath(posixpath.join(here, target)))
-        page = "index" if folder in {"", "."} else folder + "/index"
-        if page not in ids:
+        folder = posixpath.dirname(posixpath.normpath(posixpath.join(base, target)))
+        if folder in {"", "."}:
+            candidates = ["index"]
+        else:
+            candidates = [f"how-its-built/{folder}/index", f"what-it-does/{folder}/index", f"{folder}/index"]
+        found = next((candidate for candidate in candidates if candidate in ids), None)
+        if found is None:
             return match.group(0)
-        return f"]({posixpath.relpath(page + '.md', here or '.')}{anchor})"
+        return f"]({posixpath.relpath(found + '.md', posixpath.dirname(page_id) or '.')}{anchor})"
 
     return README_LINK.sub(replace, text)
+
+
+def _entries(page_id: str, items: list[Entry]) -> str:
+    out = []
+    for item in items:
+        summary = item.get("summary")
+        line = f"- **{_inlines(page_id, item['title'])}**"
+        out.append(line + (f"  \n  {summary}\n" if summary else "\n"))
+    return "".join(out) + "\n"
+
+
+def _cards(page_id: str, items: list[Entry]) -> str:
+    # Material's grid cards: a list inside a "grid cards" block.
+    body = "".join(
+        f"-   **{_inlines(page_id, item['title'])}**\n\n"
+        + (f"    {item['summary']}\n\n" if item.get("summary") else "")
+        for item in items
+    )
+    return f'<div class="grid cards" markdown>\n\n{body}</div>\n\n'
+
+
+def _fixture_list(page_id: str, items: list[FixtureLine], depth: int = 0) -> str:
+    out = []
+    for item in items:
+        name = _code(item["name"])
+        target = item.get("target")
+        text = f"[{name}]({_markdown_link(page_id, target)})" if target else name
+        library = item.get("library")
+        summary = item.get("summary")
+        line = (
+            "    " * depth
+            + f"- {text}"
+            + (f" ({_escape(library)})" if library else "")
+            + (f": {summary}" if summary else "")
+        )
+        out.append(line + "\n" + _fixture_list(page_id, item["children"], depth + 1))
+    return "".join(out)
+
+
+def _table(header: list[str], rows: list[list[str]]) -> str:
+    def row(cells: list[str]) -> str:
+        return "| " + " | ".join(_escape(cell) for cell in cells) + " |\n"
+
+    return row(header) + "| " + " | ".join("---" for _ in header) + " |\n" + "".join(row(cells) for cells in rows)
 
 
 def _definition_heading(anchor: str, keyword: str, title: str) -> str:
@@ -271,16 +333,8 @@ def _definition(page_id: str, heading: str, meta: list[list[Inline]], doc: str |
     return out + (doc.strip() + "\n\n" if doc else "")
 
 
-def _used_by(items: list[list[Inline]]) -> list[Inline]:
-    joined: list[Inline] = [{"type": "text", "text": "Used by "}]
-    for index, item in enumerate(items):
-        if index:
-            joined.append({"type": "text", "text": ", "})
-        joined.extend(item)
-    return joined
-
-
-def _block(page_id: str, block: Block, ids: set[str], *, api: bool) -> str:  # noqa: C901, PLR0911, PLR0912  # one case per block type
+def _block(page: Page, block: Block, ids: set[str], *, api: bool) -> str:  # noqa: C901, PLR0911, PLR0912  # one case per block type
+    page_id = page["id"]
     match block["type"]:
         case "heading":
             level, anchor, text = block["level"], block["id"], block["text"]
@@ -291,23 +345,25 @@ def _block(page_id: str, block: Block, ids: set[str], *, api: bool) -> str:  # n
         case "meta":
             return _meta(page_id, block["items"])
         case "markdown":
-            return _readme_links(page_id, block["text"].strip(), ids) + "\n\n"
+            return _readme_links(page, block["text"].strip(), ids) + "\n\n"
         case "label":
             return f"{_escape(block['text'])}\n{{: .kanon-label }}\n\n"
         case "steps":
             return _steps(page_id, block["steps"])
+        case "paragraph":
+            return _inlines(page_id, block["text"]) + "\n\n"
         case "examples":
-            title = block["title"].replace('"', '\\"')
-            rows = "    <!-- -->\n\n".join(_indent(_steps(page_id, row), 4) + "\n" for row in block["rows"])
-            return f'??? example "{title}"\n\n{rows}'
+            return f"{_escape(block['title'])}\n{{: .kanon-label }}\n\n" + _table(block["header"], block["rows"]) + "\n"
+        case "entries":
+            return _entries(page_id, block["items"])
+        case "cards":
+            return _cards(page_id, block["items"])
+        case "fixtures":
+            return _fixture_list(page_id, block["items"]) + "\n"
         case "definition":
             code = f"<code>{html.escape(block['expression'])}</code>"
             heading = _definition_heading(block["id"], block["keyword"], code)
             return _definition(page_id, heading, block["meta"], block.get("doc"))
-        case "fixture":
-            heading = _definition_heading(block["id"], "fixture", html.escape(block["name"]))
-            out = _definition(page_id, heading, block["meta"], block.get("doc"))
-            return out + (_meta(page_id, [_used_by(block["used_by"])]) if block["used_by"] else "")
         case "api":
             if not api:
                 return ""
@@ -330,13 +386,14 @@ def _block(page_id: str, block: Block, ids: set[str], *, api: bool) -> str:  # n
             assert_never(unknown)
 
 
-def _render(page: Page, ids: set[str], *, api: bool) -> str:
+def _render(page: Page, ids: set[str], *, api: bool, generated: Generated) -> str:
     """Render one page of the model as Markdown for Material for MkDocs.
 
     Args:
         page: The page, as in ``pages.json``.
         ids: Every page id of the site, to point README links at their pages.
         api: Whether mkdocstrings renders the Python API sections.
+        generated: When and from which commit the site was generated, for the page's last line.
 
     Returns:
         The page's Markdown.
@@ -347,10 +404,19 @@ def _render(page: Page, ids: set[str], *, api: bool) -> str:
         following = blocks[index + 1] if index + 1 < len(blocks) else None
         # An API section this renderer does not document is left out with its heading.
         api_heading = block["type"] == "heading" and block["id"] == "api"
-        empty_api = (
-            following is not None and following["type"] == "api" and not _block(page["id"], following, ids, api=api)
-        )
+        empty_api = following is not None and following["type"] == "api" and not _block(page, following, ids, api=api)
         if api_heading and empty_api:
             continue
-        out += _block(page["id"], block, ids, api=api)
-    return out
+        out += _block(page, block, ids, api=api)
+    return out + _provenance(page, generated)
+
+
+def _provenance(page: Page, generated: Generated) -> str:
+    parts = [f"Generated on {generated['date']}"]
+    commit = generated.get("commit")
+    if commit:
+        parts[0] += f" from commit {_code(commit)}"
+    source = page.get("source")
+    if source:
+        parts.append(f"source {_code(source)}")
+    return "\n---\n\n" + " · ".join(parts) + "\n{: .kanon-meta }\n"

@@ -37,3 +37,7 @@
   text-decoration: underline dotted;
   text-underline-offset: 3px;
 }
+/* "About these docs" is the last tab: it sits at the right end of the tab bar. */
+.md-tabs__list > .md-tabs__item:last-child {
+  margin-left: auto;
+}

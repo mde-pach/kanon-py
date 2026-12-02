@@ -24,7 +24,7 @@ from kanon.__main__ import main
 from kanon.steps import _parameter_count
 
 if TYPE_CHECKING:
-    from kanon._model import Inline, Page, Site, StepLine
+    from kanon._model import FixtureLine, Inline, Page, Site, StepLine
 
 
 @dataclass
@@ -72,7 +72,7 @@ def pytest_bdd_apply_tag(tag: str, function: object) -> bool | None:
     if tag == "typescript":
         pytest.mark.skip(reason="TypeScript only")(function)
         return True
-    if tag == "python" or tag.startswith("adr-"):
+    if tag in {"python", "fixtures"} or tag.startswith("adr-"):
         return True
     return None
 
@@ -171,6 +171,22 @@ def _(folder: str, datatable: list[list[str]], sample: Sample) -> None:
     path = _steps_file(sample, folder)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(lines), encoding="utf-8")
+
+
+@given("a fixture {string} in {string} documented {string}")
+def _(name: str, folder: str, doc: str, sample: Sample) -> None:
+    sample.write(
+        f"{folder}/fixtures_{name}.py",
+        f"import pytest\n\n\n@pytest.fixture\ndef {name}():\n    {doc!r}\n    return []\n",
+    )
+
+
+@given("a step definition {string} in {string} that uses the fixture {string}")
+def _(expression: str, folder: str, fixture: str, sample: Sample) -> None:
+    sample.write(
+        f"{folder}/steps_{fixture}.py",
+        f"from kanon import given\n\n\n@given({expression!r})\ndef _({fixture}):\n    assert {fixture} == []\n",
+    )
 
 
 @given("a step definition {string} in {string} that connects to {string}")
@@ -301,10 +317,10 @@ def _model(sample: Sample) -> Site:
     return site
 
 
-def _page(sample: Sample, page_id: str) -> Page:
-    pages = {page["id"]: page for page in _model(sample)["pages"]}
-    assert page_id in pages, sorted(pages)
-    return pages[page_id]
+def _page(sample: Sample, title: str) -> Page:
+    pages = [page for page in _model(sample)["pages"] if page["title"] == title]
+    assert len(pages) == 1, sorted(page["title"] for page in _model(sample)["pages"])
+    return pages[0]
 
 
 def _plain(inlines: list[Inline]) -> str:
@@ -333,29 +349,78 @@ def _step_lines(steps: list[StepLine]) -> list[str]:
     return lines
 
 
+def _fixture_lines(items: list[FixtureLine], depth: int = 0) -> list[str]:
+    lines: list[str] = []
+    for item in items:
+        library = item.get("library")
+        summary = item.get("summary")
+        text = f"{item['name']} ({library})" if library else item["name"]
+        lines.append("  " * depth + f"- {text}" + (f": {summary}" if summary else ""))
+        lines.extend(_fixture_lines(item["children"], depth + 1))
+    return lines
+
+
 @then("the page {string} shows the scenario {string}:")
-def _(page_id: str, name: str, docstring: str, sample: Sample) -> None:
-    blocks = _page(sample, page_id)["blocks"]
+def _(title: str, name: str, docstring: str, sample: Sample) -> None:
+    blocks = _page(sample, title)["blocks"]
     for index, block in enumerate(blocks):
         if block["type"] == "heading" and _plain(block["text"]) == name:
             steps = next(b for b in blocks[index + 1 :] if b["type"] == "steps")
             assert steps["type"] == "steps"
             assert "\n".join(_step_lines(steps["steps"])) == docstring.rstrip("\n")
             return
-    message = f"no scenario {name!r} on {page_id}"
+    message = f"no scenario {name!r} on {title}"
     raise AssertionError(message)
 
 
 @then("the page {string} shows the text {string}")
-def _(page_id: str, text: str, sample: Sample) -> None:
-    blocks = _page(sample, page_id)["blocks"]
+def _(title: str, text: str, sample: Sample) -> None:
+    blocks = _page(sample, title)["blocks"]
     assert any(block["type"] == "markdown" and text in block["text"] for block in blocks), blocks
+
+
+def _entries(sample: Sample, title: str) -> list[tuple[str, str | None]]:
+    """What a page lists: its entries and cards, and its linked headings with the summary under them."""
+    blocks = _page(sample, title)["blocks"]
+    found: list[tuple[str, str | None]] = []
+    for index, block in enumerate(blocks):
+        if block["type"] in {"entries", "cards"}:
+            found.extend((_plain(item["title"]), item.get("summary")) for item in block["items"])
+        elif block["type"] == "heading" and block["level"] == 2 and block["text"][0]["type"] == "link":
+            following = [b for b in blocks[index + 1 : index + 3] if b["type"] == "markdown"]
+            found.append((_plain(block["text"]), following[0]["text"] if following else None))
+    return found
+
+
+@then("the page {string} lists {string}")
+def _(title: str, name: str, sample: Sample) -> None:
+    entries = _entries(sample, title)
+    assert any(entry == name for entry, _ in entries), entries
+
+
+@then("the page {string} lists {string}: {string}")
+def _(title: str, name: str, summary: str, sample: Sample) -> None:
+    entries = _entries(sample, title)
+    assert (name, summary) in entries, entries
+
+
+@then("the page {string} says how it is tested:")
+def _(title: str, docstring: str, sample: Sample) -> None:
+    blocks = _page(sample, title)["blocks"]
+    index = next(i for i, block in enumerate(blocks) if block["type"] == "heading" and block["id"] == "how-it-s-tested")
+    paragraph = blocks[index + 1]
+    assert paragraph["type"] == "paragraph", paragraph
+    lines = [_plain(paragraph["text"])]
+    following = blocks[index + 2] if index + 2 < len(blocks) else None
+    if following is not None and following["type"] == "fixtures":
+        lines.extend(_fixture_lines(following["items"]))
+    assert "\n".join(lines) == docstring.rstrip("\n")
 
 
 @then("the decision list shows:")
 def _(docstring: str, sample: Sample) -> None:
     lines: list[str] = []
-    for block in _page(sample, "docs/decisions/index")["blocks"]:
+    for block in _page(sample, "Decisions")["blocks"]:
         if block["type"] == "decision":
             lines.append(" · ".join([_plain(block["title"]), *(_plain(item) for item in block["meta"])]))
             summary = block.get("summary")
@@ -365,23 +430,22 @@ def _(docstring: str, sample: Sample) -> None:
 
 
 @then("the page {string} lists the scenario {string} from {string}")
-def _(page_id: str, name: str, source: str, sample: Sample) -> None:
-    blocks = _page(sample, page_id)["blocks"]
+def _(title: str, name: str, source: str, sample: Sample) -> None:
+    blocks = _page(sample, title)["blocks"]
     for index, block in enumerate(blocks):
         if block["type"] == "heading" and _plain(block["text"]) == source:
             links = blocks[index + 1]
             assert links["type"] == "links", links
-            assert any(_plain(item).split(" · ")[0] == name for item in links["items"]), links
+            assert any(_plain(item) == name for item in links["items"]), links
             return
-    message = f"no scenarios from {source!r} on {page_id}"
+    message = f"no scenarios from {source!r} on {title}"
     raise AssertionError(message)
 
 
 @when("the documentation site is built")
 def _(sample: Sample) -> None:
-    sample.write(
-        "mkdocs.yml", "site_name: Shop\ndocs_dir: .kanon\ntheme:\n  name: material\nplugins:\n  - search\n  - kanon\n"
-    )
+    config = "site_name: Shop\ndocs_dir: .kanon\ntheme:\n  name: material\nplugins:\n  - search\n  - kanon\n"
+    sample.write("mkdocs.yml", config)
     completed = subprocess.run(
         [sys.executable, "-m", "mkdocs", "build", "--strict", "--quiet"],
         cwd=sample.root,
@@ -393,9 +457,9 @@ def _(sample: Sample) -> None:
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
-@then("the site has a page for {string} that reads {string}")
-def _(page_id: str, text: str, sample: Sample) -> None:
-    folder = page_id.removesuffix("/index")
+@then("the site's page {string} reads {string}")
+def _(title: str, text: str, sample: Sample) -> None:
+    folder = _page(sample, title)["id"].removesuffix("/index").removesuffix("index")
     page = sample.root / "site" / folder / "index.html"
     content = re.sub(r"<[^>]+>", " ", page.read_text(encoding="utf-8"))
     assert text in content, content[:2000]

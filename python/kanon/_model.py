@@ -5,8 +5,38 @@ from __future__ import annotations
 
 from typing import Literal, NotRequired, TypeAlias, TypedDict
 
+
+class Generated(TypedDict):
+    """
+    When and from what the site was generated, for the line every page ends with.
+    """
+
+    date: str
+    """
+    The day the pages were written, `YYYY-MM-DD`.
+    """
+    commit: NotRequired[str | None]
+    """
+    The commit checked out, when the project is a Git repository.
+    """
+
+
 PageKind: TypeAlias = Literal[
-    'home', 'document', 'entry_point', 'folder', 'decisions', 'decision'
+    'home',
+    'document',
+    'what_it_does',
+    'how_its_built',
+    'entry_point',
+    'area',
+    'feature',
+    'by_tag',
+    'code_reference',
+    'code_folder',
+    'steps',
+    'fixture',
+    'decisions',
+    'decision',
+    'about',
 ]
 
 
@@ -27,6 +57,17 @@ class LabelBlock(TypedDict):
 
     type: Literal['label']
     text: str
+
+
+class ExamplesBlock(TypedDict):
+    """
+    One Examples block of a Scenario Outline: its title, and its table as Gherkin has it.
+    """
+
+    type: Literal['examples']
+    title: str
+    header: list[str]
+    rows: list[list[str]]
 
 
 class TextInline(TypedDict):
@@ -124,6 +165,30 @@ A step's doc string or data table.
 """
 
 
+class FixtureLine(TypedDict):
+    """
+    A fixture in a "How it's tested" list.
+    """
+
+    name: str
+    target: NotRequired[Target | None]
+    """
+    Its page, or a library's documentation for it.
+    """
+    summary: NotRequired[str | None]
+    """
+    The first sentence of its doc comment.
+    """
+    library: NotRequired[str | None]
+    """
+    The library that provides it, such as `pytest`.
+    """
+    children: list[FixtureLine]
+    """
+    The fixtures it is built from.
+    """
+
+
 class ApiModule(TypedDict):
     """
     A module or file whose doc comments the API section shows.
@@ -160,6 +225,15 @@ class NavItem(TypedDict):
     """
 
 
+class FixturesBlock(TypedDict):
+    """
+    The fixtures scenarios start from, each with what it is built from nested beneath.
+    """
+
+    type: Literal['fixtures']
+    items: list[FixtureLine]
+
+
 class ApiBlock(TypedDict):
     """
     The folder's API, rendered by the language's documentation tool.
@@ -178,6 +252,10 @@ class Site(TypedDict):
     """
     Version of this format. It changes when the model changes in a way renderers must follow.
     """
+    generated: Generated
+    """
+    When and from what the site was generated.
+    """
     pages: list[Page]
     nav: list[NavItem]
 
@@ -195,6 +273,10 @@ class Page(TypedDict):
     """
     title: str
     kind: PageKind
+    source: NotRequired[str | None]
+    """
+    The file the page mostly comes from, relative to the project root.
+    """
     blocks: list[Block]
 
 
@@ -219,6 +301,15 @@ class MetaBlock(TypedDict):
     items: list[list[Inline]]
 
 
+class ParagraphBlock(TypedDict):
+    """
+    A paragraph of generated text.
+    """
+
+    type: Literal['paragraph']
+    text: list[Inline]
+
+
 class StepsBlock(TypedDict):
     """
     Steps, one per line.
@@ -228,14 +319,22 @@ class StepsBlock(TypedDict):
     steps: list[StepLine]
 
 
-class ExamplesBlock(TypedDict):
+class EntriesBlock(TypedDict):
     """
-    One Examples block of a Scenario Outline, collapsed, with each row written out.
+    A list of pages or places, each with a one-line summary.
     """
 
-    type: Literal['examples']
-    title: str
-    rows: list[list[StepLine]]
+    type: Literal['entries']
+    items: list[Entry]
+
+
+class CardsBlock(TypedDict):
+    """
+    The same as entries, shown as cards, as on the home page.
+    """
+
+    type: Literal['cards']
+    items: list[Entry]
 
 
 class DefinitionBlock(TypedDict):
@@ -249,19 +348,6 @@ class DefinitionBlock(TypedDict):
     expression: str
     meta: list[list[Inline]]
     doc: NotRequired[str | None]
-
-
-class FixtureBlock(TypedDict):
-    """
-    A fixture, in the Fixtures section.
-    """
-
-    type: Literal['fixture']
-    id: str
-    name: str
-    meta: list[list[Inline]]
-    doc: NotRequired[str | None]
-    used_by: list[list[Inline]]
 
 
 class DecisionBlock(TypedDict):
@@ -291,10 +377,13 @@ Block: TypeAlias = (
     | MetaBlock
     | MarkdownBlock
     | LabelBlock
+    | ParagraphBlock
     | StepsBlock
     | ExamplesBlock
+    | EntriesBlock
+    | CardsBlock
+    | FixturesBlock
     | DefinitionBlock
-    | FixtureBlock
     | ApiBlock
     | DecisionBlock
     | LinksBlock
@@ -332,8 +421,20 @@ class StepLine(TypedDict):
     The keyword as written: `Given`, `And`, `Soit`.
     """
     text: list[Inline]
-    definition: NotRequired[str | None]
+    definition: NotRequired[Target | None]
     """
-    The anchor of its definition in the Steps section, when it has one.
+    Its step definition, when it has one.
     """
     argument: NotRequired[StepArgument | None]
+
+
+class Entry(TypedDict):
+    """
+    One item of a list of entries or cards.
+    """
+
+    title: list[Inline]
+    summary: NotRequired[str | None]
+    """
+    A sentence the project wrote about it, such as the first one of its README.
+    """
