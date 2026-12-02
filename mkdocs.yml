@@ -1,43 +1,78 @@
 # This package's documentation, arranged by Kanon from a passing run:
-#   .venv/bin/pytest compatibility --kanon-pages
+#   .venv/bin/pytest compatibility --kanon-pages && .venv/bin/mkdocs build
 site_name: Kanon for Python
-site_description: Documentation that can't drift from the code.
+site_description: Documentation that can't drift from the code, for Python projects.
 site_url: https://mde-pach.github.io/kanon-py/
 repo_url: https://github.com/mde-pach/kanon-py
 repo_name: mde-pach/kanon-py
-# The pages are generated, so there is no source file to edit.
+# Every page comes from Kanon's model, so there is no source file to edit.
 edit_uri: ""
-docs_dir: docs/generated
+docs_dir: .kanon
+
 theme:
   name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
   features:
+    - navigation.instant
+    - navigation.instant.progress
+    - navigation.tracking
     - navigation.tabs
     - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - toc.follow
+  icon:
+    repo: fontawesome/brands/github
+
 plugins:
   - search
-  - literate-nav:
-      nav_file: SUMMARY.md
+  - kanon
   - mkdocstrings:
       handlers:
         python:
-          paths: [python]
+          paths: [python, compatibility]
           options:
             docstring_section_style: list
             show_root_heading: true
             show_root_full_path: true
-            # Kanon's own pages show its API, not private names or pytest hooks.
-            filters: ["!^_", "!^pytest_"]
             show_source: false
             show_signature_annotations: true
             separate_signature: true
+            filters: ["!^_", "!^pytest_"]
+
 markdown_extensions:
+  - admonition
   - attr_list
   - md_in_html
-  - admonition
   - pymdownx.details
-  - toc
-extra_css:
-  - kanon.css
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - toc:
+      permalink: true
 
-exclude_docs: |
-  SUMMARY.md
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/mde-pach/kanon-py

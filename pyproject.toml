@@ -29,6 +29,16 @@ kanon = "kanon.__main__:main"
 [project.entry-points.pytest11]
 kanon = "kanon.pytest_plugin"
 
+[project.entry-points."mkdocs.plugins"]
+kanon = "kanon.mkdocs:KanonPlugin"
+
+[project.optional-dependencies]
+# The MkDocs adapter: `pip install "kanon[mkdocs]"`, then `plugins: [kanon]` in mkdocs.yml.
+mkdocs = [
+    "mkdocs-material>=9.8.2",
+    "mkdocstrings-python>=2.0.11",
+]
+
 [tool.maturin]
 python-source = "python"
 module-name = "kanon._kanon"
@@ -36,7 +46,6 @@ manifest-path = "Cargo.toml"
 
 [dependency-groups]
 docs = [
-    "mkdocs-literate-nav>=0.6.3",
     "mkdocs-material>=9.8.2",
     "mkdocstrings-python>=2.0.11",
     "ruff>=0.14",

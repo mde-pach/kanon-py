@@ -1,2 +1,7 @@
-# Kanon checks and documents this package with itself.
-source = "python"
+# Kanon checks and documents this package with itself. The core's shared features, in the
+# core submodule, are this package's scenarios, and the core's decision records are its own.
+source = "."
+decisions = "core/docs/decisions"
+
+[docs]
+include = ["docs/guides"]

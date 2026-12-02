@@ -6,7 +6,8 @@ In a project with a ``kanon.toml``, it:
 - blocks network: unit scenarios open no connection, other tests connect only to local hosts;
 - fails a unit scenario that runs code from another folder;
 - fails a step that two definitions match;
-- with ``--kanon-pages``, writes the documentation pages after a run in which every scenario passed.
+- with ``--kanon-pages``, writes the documentation model after a run in which every scenario passed;
+- with ``--kanon-report``, saves the run's report, which ``kanon pages`` joins with other runs'.
 """
 
 from __future__ import annotations
@@ -36,10 +37,11 @@ class AmbiguousStepError(Exception):
 class State:
     """What the plugin keeps for one pytest session."""
 
-    def __init__(self, project: Project, pages: bool) -> None:
+    def __init__(self, project: Project, pages: bool, report: str | None) -> None:
         self.project = project
         self.pages = pages
-        self.report = Report(project) if pages else None
+        self.report_path = report
+        self.report = Report(project) if pages or report else None
         self.recorder = isolation.Recorder(project)
         self.message: str | None = None
 
@@ -50,10 +52,16 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     Args:
         parser: pytest's option parser.
     """
-    parser.getgroup("kanon").addoption(
+    group = parser.getgroup("kanon")
+    group.addoption(
         "--kanon-pages",
         action="store_true",
-        help="Write the documentation pages after a run in which every scenario passed.",
+        help="Write the documentation model after a run in which every scenario passed.",
+    )
+    group.addoption(
+        "--kanon-report",
+        metavar="PATH",
+        help="Save the run's report to PATH, for `kanon pages`.",
     )
 
 
@@ -69,7 +77,7 @@ def pytest_configure(config: pytest.Config) -> None:
     source = str(project.root / project.source)
     if source not in sys.path:
         sys.path.insert(0, source)
-    config.stash[STATE] = State(project, bool(config.getoption("--kanon-pages")))
+    config.stash[STATE] = State(project, bool(config.getoption("--kanon-pages")), config.getoption("--kanon-report"))
 
 
 def _state(config: pytest.Config) -> State | None:
@@ -89,10 +97,22 @@ def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> pytest.Col
     state = _state(parent.config)
     if state is None:
         return None
-    node = collection.collect(file_path, parent, state.project)
-    if node is not None and state.report is not None:
-        state.report.uris.add(state.project.relative(file_path) or "")
-    return node
+    return collection.collect(file_path, parent, state.project)
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """Record the feature files this run will run, once pytest has chosen its tests.
+
+    Args:
+        session: The pytest session.
+    """
+    state = _state(session.config)
+    if state is None or state.report is None:
+        return
+    for item in session.items:
+        node = _feature(item)
+        if node is not None:
+            state.report.uris.add(state.project.relative(node.path) or "")
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -321,8 +341,13 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     state.recorder.close()
     if state.report is None:
         return
+    report = state.report.json(exitstatus == 0)
+    if state.report_path:
+        Path(state.report_path).write_text(report, encoding="utf-8")
+    if not state.pages:
+        return
     try:
-        output = _kanon.write_pages(str(state.project.root), state.report.json(exitstatus == 0))
+        output = _kanon.write_pages(str(state.project.root), report)
     except ValueError as error:
         state.message = f"kanon: {error}"
     else:

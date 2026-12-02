@@ -1,14 +1,17 @@
 # Kanon for Python
 
-The `kanon` distribution on PyPI: the `kanon` command and the pytest plugin of [Kanon](https://github.com/mde-pach/kanon), documentation that can't drift from the code.
+**Documentation that can't drift from the code**, for Python projects tested with pytest.
 
-The Rust core is the [kanon](https://github.com/mde-pach/kanon) repository, pinned here as a Git submodule at `core/`. Clone with `git clone --recurse-submodules`.
+Kanon turns every test into a Gherkin scenario kept beside the code it covers, checks the
+boundaries a project sets itself, ties decision records to the scenarios that implement them,
+and builds the project's documentation from a run in which every scenario passed.
 
-## Develop
+This package holds the `kanon` command, the pytest plugin and the MkDocs plugin. The Rust core
+they share is [mde-pach/kanon](https://github.com/mde-pach/kanon), where Kanon's concepts and
+decisions are explained.
 
-```
-uv venv .venv
-uv pip install --python .venv/bin/python maturin --group docs
-VIRTUAL_ENV=$PWD/.venv .venv/bin/maturin develop
-.venv/bin/pytest compatibility
-```
+- [Getting started](docs/guides/getting-started.md)
+- [Building the documentation site](docs/guides/documentation-site.md)
+- [Contributing](docs/guides/contributing.md)
+
+Not released on PyPI yet.

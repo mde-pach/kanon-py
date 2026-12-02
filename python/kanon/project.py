@@ -24,6 +24,8 @@ class Project:
     root: Path
     source: str
     tests: str
+    output: str
+    decisions: str
     local_hosts: tuple[str, ...]
     files: dict[str, TestPlace | None]
 
@@ -90,6 +92,8 @@ def load(cwd: str) -> Project | None:
         root=Path(data["root"]).resolve(),
         source=configuration["source"],
         tests=configuration["tests"],
+        output=configuration["docs"]["output"],
+        decisions=configuration["decisions"],
         local_hosts=tuple(configuration["local_hosts"]),
         files=files,
     )

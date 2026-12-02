@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import re
 import shlex
@@ -296,22 +297,109 @@ def _(docstring: str, sample: Sample) -> None:
     assert sample.log.read_text(encoding="utf-8").rstrip("\n") == docstring.rstrip("\n")
 
 
-def _page(sample: Sample, page: str) -> str:
-    return (sample.root / "docs/generated" / page).read_text(encoding="utf-8")
+def _model(sample: Sample) -> dict:
+    return json.loads((sample.root / ".kanon" / "pages.json").read_text(encoding="utf-8"))
 
 
-@then("the page {string} holds:")
-def _(page: str, docstring: str, sample: Sample) -> None:
-    text = _page(sample, page)
-    assert docstring in text, text
+def _page(sample: Sample, page_id: str) -> dict:
+    pages = {page["id"]: page for page in _model(sample)["pages"]}
+    assert page_id in pages, sorted(pages)
+    return pages[page_id]
 
 
-@then("the page {string} is:")
-def _(page: str, docstring: str, sample: Sample) -> None:
-    assert _page(sample, page).rstrip("\n") == docstring.rstrip("\n")
+def _plain(inlines: list[dict]) -> str:
+    out = []
+    for inline in inlines:
+        if inline["type"] == "value":
+            out.append(f"[{inline['text']}]")
+        elif inline["type"] == "placeholder":
+            out.append(f"<{inline['name']}>")
+        elif inline["type"] == "link":
+            out.append(_plain(inline["text"]))
+        else:
+            out.append(inline["text"])
+    return "".join(out)
+
+
+def _step_lines(steps: list[dict]) -> list[str]:
+    lines = []
+    for step in steps:
+        lines.append(f"{step['keyword']} {_plain(step['text'])}")
+        argument = step.get("argument")
+        if argument and argument["type"] == "doc_string":
+            lines.extend("    " + line for line in argument["content"].split("\n"))
+        elif argument:
+            lines.extend("    | " + " | ".join(row) + " |" for row in argument["rows"])
+    return lines
+
+
+@then("the page {string} shows the scenario {string}:")
+def _(page_id: str, name: str, docstring: str, sample: Sample) -> None:
+    blocks = _page(sample, page_id)["blocks"]
+    for index, block in enumerate(blocks):
+        if block["type"] == "heading" and _plain(block["text"]) == name:
+            steps = next(b for b in blocks[index + 1 :] if b["type"] == "steps")
+            assert "\n".join(_step_lines(steps["steps"])) == docstring.rstrip("\n")
+            return
+    raise AssertionError(f"no scenario {name!r} on {page_id}")
+
+
+@then("the page {string} shows the text {string}")
+def _(page_id: str, text: str, sample: Sample) -> None:
+    blocks = _page(sample, page_id)["blocks"]
+    assert any(block["type"] == "markdown" and text in block["text"] for block in blocks), blocks
+
+
+@then("the decision list shows:")
+def _(docstring: str, sample: Sample) -> None:
+    lines = []
+    for block in _page(sample, "docs/decisions/index")["blocks"]:
+        if block["type"] == "decision":
+            lines.append(" · ".join([_plain(block["title"]), *(_plain(item) for item in block["meta"])]))
+            if block.get("summary"):
+                lines.append(block["summary"])
+    assert "\n".join(lines) == docstring.rstrip("\n")
+
+
+@then("the page {string} lists the scenario {string} from {string}")
+def _(page_id: str, name: str, source: str, sample: Sample) -> None:
+    blocks = _page(sample, page_id)["blocks"]
+    for index, block in enumerate(blocks):
+        if block["type"] == "heading" and _plain(block["text"]) == source:
+            links = blocks[index + 1]
+            assert any(_plain(item).split(" · ")[0] == name for item in links["items"]), links
+            return
+    raise AssertionError(f"no scenarios from {source!r} on {page_id}")
+
+
+@when("the documentation site is built")
+def _(sample: Sample) -> None:
+    sample.write("mkdocs.yml", "site_name: Shop\ndocs_dir: .kanon\ntheme:\n  name: material\nplugins:\n  - search\n  - kanon\n")
+    completed = subprocess.run(
+        [sys.executable, "-m", "mkdocs", "build", "--strict", "--quiet"],
+        cwd=sample.root,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "DISABLE_MKDOCS_2_WARNING": "true", "NO_MKDOCS_2_WARNING": "1"},
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+@then("the site has a page for {string} that reads {string}")
+def _(page_id: str, text: str, sample: Sample) -> None:
+    folder = page_id[: -len("/index")] if page_id.endswith("/index") else page_id
+    page = sample.root / "site" / folder / "index.html"
+    content = re.sub(r"<[^>]+>", " ", page.read_text(encoding="utf-8"))
+    assert text in content, content[:2000]
+
+
+@when("the tests of {string} run and save their report as {string}")
+def _(path: str, name: str, sample: Sample) -> None:
+    _test_run(sample, path, "--kanon-report", name)
 
 
 @then("no pages are written")
 def _(sample: Sample) -> None:
-    assert not (sample.root / "docs/generated").exists(), sample.output
+    assert not (sample.root / ".kanon" / "pages.json").exists(), sample.output
 

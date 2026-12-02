@@ -24,7 +24,7 @@ jobs:
       - name: Install the package
         run: |
           uv venv --python 3.12 .venv
-          uv pip install --python .venv/bin/python maturin
+          uv pip install --python .venv/bin/python maturin -e ".[mkdocs]"
           VIRTUAL_ENV=$PWD/.venv .venv/bin/maturin develop
       - name: The core's shared features
         run: .venv/bin/pytest compatibility
