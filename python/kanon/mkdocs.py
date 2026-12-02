@@ -92,11 +92,12 @@ class KanonPlugin(BasePlugin[KanonConfig]):
             The files, with the model's pages.
         """
         ids = {page["id"] for page in self.site["pages"]}
+        # Every page comes from the model: Markdown left in docs_dir is not part of the site.
+        for file in list(files):
+            if file.is_documentation_page():
+                files.remove(file)
         for page in self.site["pages"]:
             uri = page["id"] + ".md"
-            existing = files.get_file_from_path(uri)
-            if existing is not None:
-                files.remove(existing)
             files.append(File.generated(config, uri, content=render(page, ids)))
         css = (Path(__file__).parent / "kanon.css").read_text(encoding="utf-8")
         files.append(File.generated(config, STYLESHEET, content=css))
