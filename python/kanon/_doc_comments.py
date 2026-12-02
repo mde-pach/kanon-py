@@ -14,7 +14,7 @@ from typing import Any
 
 from pydoclint.visitor import Visitor
 
-from kanon.project import Project
+from kanon._project import Project
 
 KANON_OPTIONS = {
     "argTypeHintsInDocstring": False,

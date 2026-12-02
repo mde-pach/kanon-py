@@ -9,8 +9,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from kanon.gherkin import parse
-from kanon.project import Project
+from kanon._gherkin import parse
+from kanon._project import Project
 from kanon.steps import DEFINITIONS, StepDefinition
 
 

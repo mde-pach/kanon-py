@@ -2,27 +2,31 @@
 
 ## Install
 
-Kanon is not on PyPI yet. Install it from its repository, which needs a Rust toolchain:
+Kanon is not on PyPI yet. Install it from its repository; the first install builds its Rust
+core, which takes a few minutes and needs [Rust](https://rustup.rs):
 
 ```sh
 pip install "kanon @ git+https://github.com/mde-pach/kanon-py"
 ```
 
-It brings pytest, pytest-bdd and the official Gherkin parser with it.
+pytest comes with it.
 
 ## Declare the project
 
-Kanon reads `kanon.toml` at the project's root. An empty file is enough: every setting has a
-default.
+Kanon reads `kanon.toml` at the project's root. An empty file is enough; its defaults are on
+the [Configuration](https://mde-pach.github.io/kanon/docs/guides/configuration/) page. A
+project whose code is not in `src/` says where it is:
 
 ```toml
-source = "src"
+source = "app"
 ```
 
 ## Write a scenario
 
 Scenarios live in a `__tests__` folder beside the code they cover. Its `unit/` or
-`integration/` subfolder sets their level.
+`integration/` subfolder sets their level. Every `.py` file in that subfolder, and every one
+directly in `__tests__/`, holds step definitions and fixtures for its scenarios; `conftest.py`
+works as pytest has it.
 
 ```text
 src/shop/
@@ -41,7 +45,8 @@ Feature: Cart
 ```
 
 Steps use Cucumber Expressions. The values an expression matches go to the step function's
-first parameters, in order; the other parameters are pytest fixtures.
+first parameters, in order; the other parameters are pytest fixtures. (In TypeScript the order
+is the other way round: fixtures first.)
 
 ```python
 from kanon import given, then
@@ -62,13 +67,17 @@ def _(count, cart):
 ## Run
 
 ```sh
-pytest            # runs every scenario, with network blocked and unit scenarios isolated
-kanon check       # checks the layout, the imports, the decision records and the links
+pytest
+kanon check
 ```
 
-`kanon check` prints one line per violation and exits with 1 when it finds any. To adopt Kanon
-in an existing project, `kanon baseline` records today's violations; `kanon check` then fails
-only on new ones.
+pytest runs every scenario. A unit scenario runs only its own folder's code, not its
+subfolders' or any other folder's, and opens no network connection; an integration scenario may
+connect to the project's own hosts, `local_hosts` in `kanon.toml`.
 
-What each rule does, with its exact messages, is shown by the scenarios in the
-[Reference](../../core/compatibility/features/README.md).
+`kanon check` checks the folders, the imports of steps, the decision records, the links and the
+doc comments, in the docstring style set by `[tool.pydoclint]` in `pyproject.toml`. It prints
+one line per violation and exits with 1 when it finds any. To adopt Kanon in an existing
+project, `kanon baseline` records today's violations; `kanon check` then fails only on new ones.
+
+Each rule, with its exact messages, is shown by the scenarios in the Reference.

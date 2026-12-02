@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from _pytest.fixtures import getfixturemarker
 
-from kanon.project import Project, TestPlace
+from kanon._project import Project, TestPlace
 
 STEP_PREFIX = "pytestbdd_stepdef_"
 

@@ -11,7 +11,7 @@ import re
 
 import coverage
 
-from kanon.project import Project
+from kanon._project import Project
 
 
 class UnitIsolationError(AssertionError):

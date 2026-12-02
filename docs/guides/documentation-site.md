@@ -1,7 +1,8 @@
 # Building the documentation site
 
 Kanon writes the project's documentation model after a run in which every scenario passed. The
-MkDocs plugin turns it into a Material for MkDocs site.
+MkDocs plugin turns it into a [Material for MkDocs](https://squidfunk.github.io/mkdocs-material/)
+site.
 
 ```sh
 pip install "kanon[mkdocs] @ git+https://github.com/mde-pach/kanon-py"
@@ -22,15 +23,11 @@ plugins:
   - mkdocstrings
 ```
 
-Every page comes from the model, so `docs_dir` points at the folder the model is written to.
-The plugin turns on the Markdown extensions its pages need, adds its stylesheet, and builds
-the navigation unless `mkdocs.yml` sets a `nav`. The API sections are rendered by mkdocstrings.
+Every page comes from the model, so `docs_dir` is the folder the model is written to, which
+holds nothing else to publish: add `.kanon/` to `.gitignore`. The plugin turns on the Markdown
+extensions its pages need, adds its stylesheet, and builds the navigation unless `mkdocs.yml`
+sets a `nav`. The `mkdocstrings` line renders the Python API sections; without it they are
+left out.
 
-## Several test runs
-
-When a project's scenarios run in more than one runner, save each run's report and join them:
-
-```sh
-pytest --kanon-report .kanon/python.json
-kanon pages .kanon/python.json .kanon/typescript.json
-```
+A project whose scenarios also run in a TypeScript runner joins both runs: see
+[a project in both languages](https://mde-pach.github.io/kanon/docs/guides/packages/#a-project-in-both-languages).

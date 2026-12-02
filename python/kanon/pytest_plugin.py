@@ -3,7 +3,7 @@
 In a project with a ``kanon.toml``, it:
 
 - collects every ``.feature`` file in a tests folder's level subfolder, through pytest-bdd;
-- blocks network: unit scenarios open no connection, other tests connect only to local hosts;
+- blocks network: unit scenarios open no connection, integration scenarios connect only to local hosts;
 - fails a unit scenario that runs code from another folder;
 - fails a step that two definitions match;
 - with ``--kanon-pages``, writes the documentation model after a run in which every scenario passed;
@@ -20,10 +20,10 @@ from typing import Any
 import pytest
 import pytest_socket
 
-from kanon import _kanon, collection, isolation
-from kanon.isolation import UnitIsolationError
-from kanon.project import Project, load
-from kanon.report import Report
+from kanon import _kanon, _collection as collection, _isolation as isolation
+from kanon._isolation import UnitIsolationError
+from kanon._project import Project, load
+from kanon._report import Report
 from kanon.steps import DEFINITIONS
 
 STATE = pytest.StashKey["State"]()

@@ -27,6 +27,6 @@ jobs:
           uv pip install --python .venv/bin/python maturin --group docs
           VIRTUAL_ENV=$PWD/.venv .venv/bin/maturin develop
       - name: The core's shared features
-        run: .venv/bin/pytest compatibility
+        run: .venv/bin/pytest tests
       - name: Kanon's checks on this package
         run: .venv/bin/kanon check

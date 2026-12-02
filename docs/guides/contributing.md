@@ -1,28 +1,30 @@
 # Contributing
 
 This repository holds the Python package. The Rust core is a Git submodule at `core/`, pinned
-to a commit of [mde-pach/kanon](https://github.com/mde-pach/kanon).
+to a commit of [mde-pach/kanon](https://github.com/mde-pach/kanon). It needs Rust and
+[uv](https://docs.astral.sh/uv/).
 
 ```sh
 git clone --recurse-submodules https://github.com/mde-pach/kanon-py
 cd kanon-py
-uv venv .venv
-uv pip install --python .venv/bin/python maturin --group docs
-VIRTUAL_ENV=$PWD/.venv .venv/bin/maturin develop
+uv venv
+source .venv/bin/activate
+uv pip install maturin --group docs
+maturin develop
 ```
 
 Then:
 
 ```sh
-.venv/bin/pytest compatibility                # the core's shared features, with this package's steps
-.venv/bin/kanon check                         # Kanon's checks on this repository
-.venv/bin/pytest compatibility --kanon-pages  # the documentation model
-.venv/bin/mkdocs serve                        # the site
+pytest tests                  # the core's shared features, with this package's steps
+kanon check                   # Kanon's checks on this repository
+pytest tests --kanon-pages    # the documentation model
+mkdocs serve                  # the site
 ```
 
-A change to the core lands in the core first. Moving the pin brings it here:
+A change to Kanon's behaviour lands in the core first. Moving the pin brings it here:
 
 ```sh
-git -C core pull origin main
+git submodule update --remote core
 git add core
 ```

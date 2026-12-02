@@ -7,9 +7,9 @@ import os
 import sys
 from pathlib import Path
 
-from kanon import _kanon, doc_comments
-from kanon.gherkin import parse
-from kanon.project import load
+from kanon import _kanon, _doc_comments as doc_comments
+from kanon._gherkin import parse
+from kanon._project import load
 
 COMMANDS_THAT_CHECK = ("check", "baseline")
 

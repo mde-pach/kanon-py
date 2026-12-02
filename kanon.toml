@@ -4,4 +4,4 @@ source = "."
 decisions = "core/docs/decisions"
 
 [docs]
-include = ["docs/guides"]
+include = ["docs/guides/getting-started.md", "docs/guides/documentation-site.md", "docs/guides/contributing.md"]

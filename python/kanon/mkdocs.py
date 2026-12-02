@@ -1,14 +1,17 @@
 """The MkDocs plugin: renders Kanon's documentation model for MkDocs Material.
 
-Add it to ``mkdocs.yml``::
+Add it to ``mkdocs.yml``:
 
-    plugins:
-      - search
-      - kanon
+```yaml
+plugins:
+  - search
+  - kanon
+```
 
 After a passing run (``pytest --kanon-pages``), the plugin reads ``.kanon/pages.json`` and adds
 every page of the model to the site, with its navigation, unless ``mkdocs.yml`` sets a ``nav``.
-Python API sections are rendered by mkdocstrings when it is installed.
+Python API sections are rendered by mkdocstrings, when its plugin is in ``mkdocs.yml`` too;
+without it they are left out.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ from mkdocs.exceptions import PluginError
 from mkdocs.plugins import BasePlugin
 from mkdocs.structure.files import File, Files
 
-from kanon.project import load
+from kanon._project import load
 
 STYLESHEET = "assets/kanon.css"
 EXTENSIONS = ("attr_list", "md_in_html", "admonition", "pymdownx.details", "pymdownx.superfences")
@@ -92,13 +95,14 @@ class KanonPlugin(BasePlugin[KanonConfig]):
             The files, with the model's pages.
         """
         ids = {page["id"] for page in self.site["pages"]}
-        # Every page comes from the model: Markdown left in docs_dir is not part of the site.
+        # Every page comes from the model: Markdown left in docs_dir is not part of the site,
+        # and neither are Kanon's own files there (the model, run reports).
         for file in list(files):
-            if file.is_documentation_page():
+            if file.is_documentation_page() or file.src_uri.endswith(".json"):
                 files.remove(file)
         for page in self.site["pages"]:
             uri = page["id"] + ".md"
-            files.append(File.generated(config, uri, content=render(page, ids)))
+            files.append(File.generated(config, uri, content=render(page, ids, api="mkdocstrings" in config.plugins)))
         css = (Path(__file__).parent / "kanon.css").read_text(encoding="utf-8")
         files.append(File.generated(config, STYLESHEET, content=css))
         return files
@@ -221,6 +225,8 @@ def _indent(text: str, spaces: int) -> str:
 def _argument(argument: dict[str, Any] | None) -> str:
     if not argument:
         return ""
+    if argument["type"] == "doc_string" and not argument["content"]:
+        return ""
     if argument["type"] == "doc_string":
         language = argument.get("media_type") or "text"
         body = f"```{language}\n{argument['content']}\n```"
@@ -229,7 +235,8 @@ def _argument(argument: dict[str, Any] | None) -> str:
         widths = [max(len(row[index]) for row in rows) for index in range(len(rows[0]))] if rows else []
         lines = ["| " + " | ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)) + " |" for row in rows]
         body = "```gherkin\n" + "\n".join(lines) + "\n```"
-    return "\n" + _indent(body, 4) + "\n"
+    # Inside the list item, and followed by a blank line so the next step stays an item.
+    return "\n" + _indent(body, 4) + "\n\n"
 
 
 def _steps(page_id: str, steps: list[dict[str, Any]]) -> str:
@@ -263,7 +270,7 @@ def _readme_links(page_id: str, text: str, ids: set[str]) -> str:
     return LINK.sub(replace, text)
 
 
-def _block(page_id: str, block: dict[str, Any], ids: set[str]) -> str:  # noqa: C901, PLR0911
+def _block(page_id: str, block: dict[str, Any], ids: set[str], api: bool) -> str:  # noqa: C901, PLR0911
     kind = block["type"]
     if kind == "heading":
         level = block["level"]
@@ -301,6 +308,8 @@ def _block(page_id: str, block: dict[str, Any], ids: set[str]) -> str:  # noqa: 
             out += _meta(page_id, [[{"type": "text", "text": "Used by "}, *_join(block["used_by"])]])
         return out
     if kind == "api":
+        if not api:
+            return ""
         return "".join(
             f"::: {module['name']}\n    options:\n      heading_level: 3\n\n"
             for module in block["modules"]
@@ -327,12 +336,13 @@ def _join(items: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
     return out
 
 
-def render(page: dict[str, Any], ids: set[str] | None = None) -> str:
+def render(page: dict[str, Any], ids: set[str] | None = None, *, api: bool = True) -> str:
     """Render one page of the model as Markdown for MkDocs Material.
 
     Args:
         page: The page, as in ``pages.json``.
         ids: Every page id of the site, to point README links at their pages.
+        api: Whether mkdocstrings renders the Python API sections.
 
     Returns:
         The page's Markdown.
@@ -340,4 +350,13 @@ def render(page: dict[str, Any], ids: set[str] | None = None) -> str:
     out = ""
     if page["kind"] not in ("home", "document"):
         out = f"# {_escape(page['title'])}\n\n"
-    return out + "".join(_block(page["id"], block, ids or set()) for block in page["blocks"])
+    blocks = page["blocks"]
+    # An API section whose modules this renderer does not document is left out with its heading.
+    rendered = []
+    for index, block in enumerate(blocks):
+        following = blocks[index + 1] if index + 1 < len(blocks) else None
+        if block["type"] == "heading" and block["id"] == "api" and following and following["type"] == "api":
+            if not _block(page["id"], following, ids or set(), api):
+                continue
+        rendered.append(_block(page["id"], block, ids or set(), api))
+    return out + "".join(rendered)

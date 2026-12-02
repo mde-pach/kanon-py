@@ -1,5 +1,5 @@
 # This package's documentation, arranged by Kanon from a passing run:
-#   .venv/bin/pytest compatibility --kanon-pages && .venv/bin/mkdocs build
+#   pytest tests --kanon-pages && mkdocs build
 site_name: Kanon for Python
 site_description: Documentation that can't drift from the code, for Python projects.
 site_url: https://mde-pach.github.io/kanon-py/
@@ -48,7 +48,7 @@ plugins:
   - mkdocstrings:
       handlers:
         python:
-          paths: [python, compatibility]
+          paths: [python, tests]
           options:
             docstring_section_style: list
             show_root_heading: true

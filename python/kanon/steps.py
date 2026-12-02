@@ -1,7 +1,7 @@
 """Step definitions written with Cucumber Expressions, for pytest-bdd.
 
 ``given``, ``when`` and ``then`` take a Cucumber Expression. The values it matches are passed
-to the step function's first parameters, in order, as Cucumber does in every language. The
+to the step function's first parameters, in order, as Cucumber does. The
 remaining parameters are pytest fixtures; ``datatable`` and ``docstring`` are pytest-bdd's.
 """
 
