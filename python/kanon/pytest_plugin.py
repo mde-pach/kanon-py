@@ -13,31 +13,43 @@ In a project with a ``kanon.toml``, it:
 from __future__ import annotations
 
 import sys
-from collections.abc import Generator
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 import pytest_socket
 
-from kanon import _kanon, _collection as collection, _isolation as isolation
+from kanon import _collection as collection
+from kanon import _isolation as isolation
+from kanon import _kanon
 from kanon._isolation import UnitIsolationError
 from kanon._project import Project, load
-from kanon._report import Report
-from kanon.steps import DEFINITIONS
+from kanon._report import Pickle, Report
+from kanon.steps import _DEFINITIONS
 
-STATE = pytest.StashKey["State"]()
-PICKLE = pytest.StashKey[dict]()
+if TYPE_CHECKING:
+    from collections.abc import Callable, Generator
+
+    from pytest_bdd.parser import Feature, Scenario, Step
+
+STATE = pytest.StashKey["_State"]()
+PICKLE = pytest.StashKey[Pickle]()
 
 
 class AmbiguousStepError(Exception):
     """Two step definitions match the same step."""
 
 
-class State:
-    """What the plugin keeps for one pytest session."""
+class _State:
+    """What the plugin keeps for one pytest session.
 
-    def __init__(self, project: Project, pages: bool, report: str | None) -> None:
+    Args:
+        project: The project.
+        pages: Whether to write the pages after a passing run.
+        report: Where to save the run's report, if anywhere.
+    """
+
+    def __init__(self, project: Project, *, pages: bool, report: str | None) -> None:
         self.project = project
         self.pages = pages
         self.report_path = report
@@ -77,10 +89,11 @@ def pytest_configure(config: pytest.Config) -> None:
     source = str(project.root / project.source)
     if source not in sys.path:
         sys.path.insert(0, source)
-    config.stash[STATE] = State(project, bool(config.getoption("--kanon-pages")), config.getoption("--kanon-report"))
+    pages = bool(config.getoption("--kanon-pages"))
+    config.stash[STATE] = _State(project, pages=pages, report=config.getoption("--kanon-report"))
 
 
-def _state(config: pytest.Config) -> State | None:
+def _state(config: pytest.Config) -> _State | None:
     return config.stash.get(STATE, None)
 
 
@@ -116,17 +129,15 @@ def pytest_collection_finish(session: pytest.Session) -> None:
 
 
 @pytest.hookimpl(tryfirst=True)
-def pytest_bdd_apply_tag(tag: str, function: Any) -> bool | None:
+def pytest_bdd_apply_tag(tag: str) -> bool | None:
     """Keep ``@adr-NNNN`` tags out of pytest's markers: they link to decisions, not tests.
 
     Args:
         tag: The tag, without ``@``.
-        function: The scenario's test function.
 
     Returns:
         ``True`` for a decision tag, so pytest-bdd adds no marker.
     """
-    del function
     return True if tag.startswith("adr-") else None
 
 
@@ -134,7 +145,7 @@ def _feature(item: pytest.Item) -> collection.FeatureFile | None:
     return item.getparent(collection.FeatureFile)
 
 
-def pytest_bdd_before_scenario(request: pytest.FixtureRequest, feature: Any, scenario: Any) -> None:
+def pytest_bdd_before_scenario(request: pytest.FixtureRequest, feature: Feature, scenario: Scenario) -> None:
     """Find the pickle the scenario runs.
 
     Args:
@@ -154,123 +165,111 @@ def pytest_bdd_before_scenario(request: pytest.FixtureRequest, feature: Any, sce
         request.node.stash[PICKLE] = pickle
 
 
-def pytest_bdd_before_step(request: pytest.FixtureRequest, feature: Any, scenario: Any, step: Any, step_func: Any) -> None:
+def pytest_bdd_before_step(request: pytest.FixtureRequest, step: Step) -> None:
     """Fail a step that more than one definition matches.
 
     Args:
         request: pytest's request.
-        feature: pytest-bdd's feature.
-        scenario: pytest-bdd's scenario.
         step: pytest-bdd's step.
-        step_func: The step function pytest-bdd chose.
 
     Raises:
         AmbiguousStepError: When more than one definition matches the step.
     """
-    del feature, scenario, step_func
     node = _feature(request.node)
     if node is None:
         return
-    visible = {str(path.resolve()) for path in getattr(node, "step_files", [])}
+    visible = {str(path.resolve()) for path in node.step_files}
     feature_folder = node.path.parent.resolve()
     matching = [
         definition
-        for definition in DEFINITIONS
+        for definition in _DEFINITIONS
         if definition.keyword.lower() == step.type
         and (
             definition.file in visible
-            or (Path(definition.file).name == "conftest.py" and feature_folder.is_relative_to(Path(definition.file).parent))
+            or (
+                Path(definition.file).name == "conftest.py"
+                and feature_folder.is_relative_to(Path(definition.file).parent)
+            )
         )
         and definition.match(step.name) is not None
     ]
     if len(matching) > 1:
         places = ", ".join(f"{node.project.relative(d.file)}:{d.line}" for d in matching)
-        raise AmbiguousStepError(f'"{step.keyword} {step.name}" matches {len(matching)} step definitions: {places}')
+        message = f'"{step.keyword} {step.name}" matches {len(matching)} step definitions: {places}'
+        raise AmbiguousStepError(message)
 
 
-def pytest_bdd_before_step_call(
-    request: pytest.FixtureRequest, feature: Any, scenario: Any, step: Any, step_func: Any, step_func_args: Any
-) -> None:
+@pytest.hookimpl(wrapper=True)
+def pytest_fixture_setup(
+    fixturedef: pytest.FixtureDef[object], request: pytest.FixtureRequest
+) -> Generator[None, object, object]:
+    """Note each fixture as pytest sets it up, for the pages.
+
+    Args:
+        fixturedef: The fixture's definition.
+        request: pytest's request for the fixture.
+
+    Returns:
+        The fixture's value.
+    """
+    value = yield
+    state = _state(request.config)
+    if state is not None and state.report is not None:
+        state.report.fixture_definitions.setdefault(fixturedef.argname, fixturedef)
+    return value
+
+
+def pytest_bdd_before_step_call(request: pytest.FixtureRequest, step_func: Callable[..., object]) -> None:
     """Record the fixtures a step uses, for the pages.
 
     Args:
         request: pytest's request.
-        feature: pytest-bdd's feature.
-        scenario: pytest-bdd's scenario.
-        step: pytest-bdd's step.
         step_func: The step function.
-        step_func_args: Its arguments.
     """
-    del feature, scenario, step, step_func_args
     state = _state(request.config)
     if state is None or state.report is None:
         return
     definition = state.report.definition(step_func)
     for name in definition.fixtures if definition else []:
-        state.report.fixture(request, name)
+        state.report.fixture(name)
 
 
-def _record(request: pytest.FixtureRequest, step: Any, function: Any, status: str) -> None:
+def _record(request: pytest.FixtureRequest, step: Step, function: Callable[..., object] | None, status: str) -> None:
     state = _state(request.config)
     pickle = request.node.stash.get(PICKLE, None)
     if state is not None and state.report is not None and pickle is not None:
         state.report.step(pickle, step, function, status)
 
 
-def pytest_bdd_after_step(
-    request: pytest.FixtureRequest, feature: Any, scenario: Any, step: Any, step_func: Any, step_func_args: Any
-) -> None:
+def pytest_bdd_after_step(request: pytest.FixtureRequest, step: Step, step_func: Callable[..., object]) -> None:
     """Record a passed step.
 
     Args:
         request: pytest's request.
-        feature: pytest-bdd's feature.
-        scenario: pytest-bdd's scenario.
         step: pytest-bdd's step.
         step_func: The step function.
-        step_func_args: Its arguments.
     """
-    del feature, scenario, step_func_args
     _record(request, step, step_func, "PASSED")
 
 
-def pytest_bdd_step_error(
-    request: pytest.FixtureRequest,
-    feature: Any,
-    scenario: Any,
-    step: Any,
-    step_func: Any,
-    step_func_args: Any,
-    exception: Exception,
-) -> None:
+def pytest_bdd_step_error(request: pytest.FixtureRequest, step: Step, step_func: Callable[..., object]) -> None:
     """Record a failed step.
 
     Args:
         request: pytest's request.
-        feature: pytest-bdd's feature.
-        scenario: pytest-bdd's scenario.
         step: pytest-bdd's step.
         step_func: The step function.
-        step_func_args: Its arguments.
-        exception: What it raised.
     """
-    del feature, scenario, step_func_args, exception
     _record(request, step, step_func, "FAILED")
 
 
-def pytest_bdd_step_func_lookup_error(
-    request: pytest.FixtureRequest, feature: Any, scenario: Any, step: Any, exception: Exception
-) -> None:
+def pytest_bdd_step_func_lookup_error(request: pytest.FixtureRequest, step: Step) -> None:
     """Record a step with no definition.
 
     Args:
         request: pytest's request.
-        feature: pytest-bdd's feature.
-        scenario: pytest-bdd's scenario.
         step: pytest-bdd's step.
-        exception: What pytest-bdd raised.
     """
-    del feature, scenario, exception
     _record(request, step, None, "UNDEFINED")
 
 
@@ -299,7 +298,7 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
 
 
 @pytest.hookimpl(wrapper=True)
-def pytest_runtest_call(item: pytest.Item) -> Generator[None, Any, Any]:
+def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
     """Fail a unit scenario that ran code from another folder.
 
     This is a hook wrapper: it runs the test, then checks the files it ran.
@@ -341,7 +340,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     state.recorder.close()
     if state.report is None:
         return
-    report = state.report.json(exitstatus == 0)
+    report = state.report.json(success=exitstatus == 0)
     if state.report_path:
         Path(state.report_path).write_text(report, encoding="utf-8")
     if not state.pages:
@@ -354,15 +353,13 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         state.message = f"kanon: pages written to {state.project.relative(output)}"
 
 
-def pytest_terminal_summary(terminalreporter: Any, exitstatus: int, config: pytest.Config) -> None:
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter, config: pytest.Config) -> None:
     """Say whether the pages were written.
 
     Args:
         terminalreporter: pytest's terminal reporter.
-        exitstatus: The run's exit status.
         config: pytest's configuration.
     """
-    del exitstatus
     state = _state(config)
     if state is not None and state.message:
         terminalreporter.write_line(state.message)

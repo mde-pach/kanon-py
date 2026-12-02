@@ -8,10 +8,12 @@ Code that runs at import time is not attributed to any scenario.
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 
 import coverage
 
-from kanon._project import Project
+if TYPE_CHECKING:
+    from kanon._project import Project
 
 
 class UnitIsolationError(AssertionError):
@@ -50,7 +52,8 @@ class Recorder:
         Returns:
             Files from other folders, relative to the root, sorted.
         """
-        assert self.coverage is not None
+        if self.coverage is None:
+            return []
         self.coverage.switch_context("")
         data = self.coverage.get_data()
         data.set_query_contexts([re.escape(context) + "$"])
@@ -84,4 +87,3 @@ def message(files: list[str]) -> str:
         The message.
     """
     return "A unit scenario ran code from another folder: " + ", ".join(files) + ". Replace it with a test double."
-

@@ -30,4 +30,4 @@ sets a `nav`. The `mkdocstrings` line renders the Python API sections; without i
 left out.
 
 A project whose scenarios also run in a TypeScript runner joins both runs: see
-[a project in both languages](https://mde-pach.github.io/kanon/docs/guides/packages/#a-project-in-both-languages).
+[a project in both languages](https://mde-pach.github.io/kanon/docs/guides/packages#a-project-in-both-languages).

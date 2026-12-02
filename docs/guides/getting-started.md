@@ -14,7 +14,7 @@ pytest comes with it.
 ## Declare the project
 
 Kanon reads `kanon.toml` at the project's root. An empty file is enough; its defaults are on
-the [Configuration](https://mde-pach.github.io/kanon/docs/guides/configuration/) page. A
+the [Configuration](https://mde-pach.github.io/kanon/docs/guides/configuration) page. A
 project whose code is not in `src/` says where it is:
 
 ```toml
@@ -45,8 +45,8 @@ Feature: Cart
 ```
 
 Steps use Cucumber Expressions. The values an expression matches go to the step function's
-first parameters, in order; the other parameters are pytest fixtures. (In TypeScript the order
-is the other way round: fixtures first.)
+first parameters, in order; the other parameters are pytest fixtures. A step's data table and
+doc string arrive as pytest-bdd's `datatable` and `docstring` parameters.
 
 ```python
 from kanon import given, then
@@ -79,5 +79,8 @@ connect to the project's own hosts, `local_hosts` in `kanon.toml`.
 doc comments, in the docstring style set by `[tool.pydoclint]` in `pyproject.toml`. It prints
 one line per violation and exits with 1 when it finds any. To adopt Kanon in an existing
 project, `kanon baseline` records today's violations; `kanon check` then fails only on new ones.
+The [kanon command](https://mde-pach.github.io/kanon/docs/guides/command) page describes every
+command.
 
-Each rule, with its exact messages, is shown by the scenarios in the Reference.
+Each rule, with its exact messages, is shown by the scenarios on the
+[Shared features](../../core/compatibility/features/README.md) page.

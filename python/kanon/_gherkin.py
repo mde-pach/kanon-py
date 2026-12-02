@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from gherkin.stream.gherkin_events import GherkinEvents
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from gherkin.stream.source_events import Event
 
 
 def parse(root: Path, uris: list[str]) -> str:
@@ -20,16 +25,14 @@ def parse(root: Path, uris: list[str]) -> str:
             or its parse errors.
     """
     events = GherkinEvents(GherkinEvents.Options(print_source=True, print_ast=True, print_pickles=True))
-    lines = []
+    lines: list[str] = []
     for uri in uris:
-        source = {
+        source: Event = {
             "source": {
                 "uri": uri,
                 "data": (root / uri).read_text(encoding="utf-8"),
                 "mediaType": "text/x.cucumber.gherkin+plain",
             }
         }
-        for envelope in events.enum(source):
-            lines.append(json.dumps(envelope, separators=(",", ":")))
+        lines.extend(json.dumps(envelope, separators=(",", ":")) for envelope in events.enum(source))
     return "\n".join(lines) + "\n"
-

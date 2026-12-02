@@ -56,7 +56,9 @@ plugins:
             show_source: false
             show_signature_annotations: true
             separate_signature: true
-            filters: ["!^_", "!^pytest_"]
+            # Private names, pytest's hooks and MkDocs' plugin events are not the API.
+            filters: ["!^_", "!^pytest_", "!^on_"]
+            show_attribute_values: false
 
 markdown_extensions:
   - admonition

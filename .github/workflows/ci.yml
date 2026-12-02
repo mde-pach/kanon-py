@@ -24,8 +24,15 @@ jobs:
       - name: Install the package
         run: |
           uv venv --python 3.12 .venv
-          uv pip install --python .venv/bin/python maturin --group docs
+          uv pip install --python .venv/bin/python maturin --group dev --group docs
           VIRTUAL_ENV=$PWD/.venv .venv/bin/maturin develop
+      - name: Types of the documentation model are generated from the core's schema
+        run: |
+          PATH=$PWD/.venv/bin:$PATH scripts/generate-model.sh
+          git diff --exit-code python/kanon/_model.py
+      - run: .venv/bin/ruff check
+      - run: .venv/bin/ruff format --check
+      - run: .venv/bin/mypy
       - name: The core's shared features
         run: .venv/bin/pytest tests
       - name: Kanon's checks on this package

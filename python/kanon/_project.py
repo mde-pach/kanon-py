@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from kanon import _kanon
+from kanon._kanon import project as project_json
 
 
 @dataclass(frozen=True)
@@ -79,7 +79,7 @@ def load(cwd: str) -> Project | None:
     Returns:
         The project, or ``None`` when no ``kanon.toml`` is found.
     """
-    text = _kanon.project(cwd)
+    text = project_json(cwd)
     if text is None:
         return None
     data = json.loads(text)

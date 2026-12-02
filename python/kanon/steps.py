@@ -8,24 +8,26 @@ remaining parameters are pytest fixtures; ``datatable`` and ``docstring`` are py
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable  # noqa: TC003  # used at run time by the dataclass
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, ParamSpec, TypeVar
 
 import pytest_bdd
 from cucumber_expressions.expression import CucumberExpression
 from cucumber_expressions.parameter_type_registry import ParameterTypeRegistry
 from pytest_bdd.parsers import StepParser
 
-F = TypeVar("F", bound=Callable[..., Any])
+P = ParamSpec("P")
+T = TypeVar("T")
 
 PARAMETER_TYPES = ParameterTypeRegistry()
 SPECIAL_ARGUMENTS = ("datatable", "docstring")
+REGISTER = {"Given": pytest_bdd.given, "When": pytest_bdd.when, "Then": pytest_bdd.then}
 
 
 @dataclass
-class StepDefinition:
+class _StepDefinition:
     """A step definition as Kanon records it, for Cucumber Messages and the pages."""
 
     id: str
@@ -46,14 +48,20 @@ class StepDefinition:
         Returns:
             The matched arguments, or ``None`` when the text does not match.
         """
-        return CucumberExpression(self.expression, PARAMETER_TYPES).match(text)
+        arguments: list[Any] | None = CucumberExpression(self.expression, PARAMETER_TYPES).match(text)
+        return arguments
 
 
-DEFINITIONS: list[StepDefinition] = []
+_DEFINITIONS: list[_StepDefinition] = []
 
 
-class CucumberExpressionParser(StepParser):
-    """A pytest-bdd step parser for Cucumber Expressions."""
+class _CucumberExpressionParser(StepParser):
+    """A pytest-bdd step parser for Cucumber Expressions.
+
+    Args:
+        expression: A Cucumber Expression.
+        names: The step function's parameters that receive the matched values, in order.
+    """
 
     def __init__(self, expression: str, names: list[str]) -> None:
         super().__init__(expression)
@@ -90,8 +98,8 @@ def _parameter_count(expression: str) -> int:
     return len(CucumberExpression(expression, PARAMETER_TYPES).tree_regexp.group_builder.children)
 
 
-def _define(keyword: str, expression: str, target_fixture: str | None) -> Callable[[F], F]:
-    def decorator(function: F) -> F:
+def _define(keyword: str, expression: str, target_fixture: str | None) -> Callable[[Callable[P, T]], Callable[P, T]]:
+    def decorator(function: Callable[P, T]) -> Callable[P, T]:
         parameters = [
             name
             for name, parameter in inspect.signature(function).parameters.items()
@@ -99,9 +107,9 @@ def _define(keyword: str, expression: str, target_fixture: str | None) -> Callab
         ]
         count = _parameter_count(expression)
         values = [name for name in parameters if name not in SPECIAL_ARGUMENTS][:count]
-        DEFINITIONS.append(
-            StepDefinition(
-                id=f"step-definition-{len(DEFINITIONS)}",
+        _DEFINITIONS.append(
+            _StepDefinition(
+                id=f"step-definition-{len(_DEFINITIONS)}",
                 keyword=keyword,
                 expression=expression,
                 file=str(Path(inspect.getsourcefile(function) or "").resolve()),
@@ -111,14 +119,14 @@ def _define(keyword: str, expression: str, target_fixture: str | None) -> Callab
                 function=function,
             )
         )
-        register = getattr(pytest_bdd, keyword.lower())
-        parser = CucumberExpressionParser(expression, values)
+        register = REGISTER[keyword]
+        parser = _CucumberExpressionParser(expression, values)
         return register(parser, target_fixture=target_fixture, stacklevel=2)(function)
 
     return decorator
 
 
-def given(expression: str, target_fixture: str | None = None) -> Callable[[F], F]:
+def given(expression: str, target_fixture: str | None = None) -> Callable[[Callable[P, T]], Callable[P, T]]:
     """Define a Given step.
 
     Args:
@@ -131,7 +139,7 @@ def given(expression: str, target_fixture: str | None = None) -> Callable[[F], F
     return _define("Given", expression, target_fixture)
 
 
-def when(expression: str, target_fixture: str | None = None) -> Callable[[F], F]:
+def when(expression: str, target_fixture: str | None = None) -> Callable[[Callable[P, T]], Callable[P, T]]:
     """Define a When step.
 
     Args:
@@ -144,7 +152,7 @@ def when(expression: str, target_fixture: str | None = None) -> Callable[[F], F]
     return _define("When", expression, target_fixture)
 
 
-def then(expression: str, target_fixture: str | None = None) -> Callable[[F], F]:
+def then(expression: str, target_fixture: str | None = None) -> Callable[[Callable[P, T]], Callable[P, T]]:
     """Define a Then step.
 
     Args:

@@ -16,12 +16,15 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
-
 from kanon import given, then, when
 from kanon.__main__ import main
 from kanon.steps import _parameter_count
+
+if TYPE_CHECKING:
+    from kanon._model import Inline, Page, Site, StepLine
 
 
 @dataclass
@@ -98,13 +101,8 @@ def _run(command: str, sample: Sample) -> None:
     arguments = shlex.split(command)
     assert arguments[0] == "kanon"
     stdout, stderr = io.StringIO(), io.StringIO()
-    previous = os.getcwd()
-    os.chdir(sample.root)
-    try:
-        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            sample.code = main(arguments[1:])
-    finally:
-        os.chdir(previous)
+    with contextlib.chdir(sample.root), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        sample.code = main(arguments[1:])
     sample.output = stdout.getvalue() + stderr.getvalue()
 
 
@@ -140,7 +138,7 @@ def _(path: str, docstring: str, sample: Sample) -> None:
 
 # Running the sample project's own tests.
 
-LOGGING = '''import json
+LOGGING = """import json
 import os
 
 from kanon import given, then, when
@@ -149,7 +147,7 @@ from kanon import given, then, when
 def _log(keyword, expression, values):
     with open(os.environ["KANON_STEP_LOG"], "a", encoding="utf-8") as log:
         log.write(f"{keyword} {expression} {json.dumps(values, separators=(',', ':'))}\\n")
-'''
+"""
 
 
 def _steps_file(sample: Sample, folder: str) -> Path:
@@ -227,7 +225,8 @@ def _(expression: str, folder: str, code: str, sample: Sample) -> None:
 
 
 @given("a step definition {string} in {string} that calls the code in {string} with {string} replaced")
-def _(expression: str, folder: str, code: str, replaced: str, sample: Sample) -> None:
+def _(expression: str, folder: str, code: str, replaced: str, sample: Sample) -> None:  # noqa: ARG001
+    # The sample's cart reaches the replaced folder as `cart.rates`.
     _steps_file(sample, folder)
     sample.write(
         f"{folder}/steps_{sample.step_files}.py",
@@ -297,17 +296,18 @@ def _(docstring: str, sample: Sample) -> None:
     assert sample.log.read_text(encoding="utf-8").rstrip("\n") == docstring.rstrip("\n")
 
 
-def _model(sample: Sample) -> dict:
-    return json.loads((sample.root / ".kanon" / "pages.json").read_text(encoding="utf-8"))
+def _model(sample: Sample) -> Site:
+    site: Site = json.loads((sample.root / ".kanon" / "pages.json").read_text(encoding="utf-8"))
+    return site
 
 
-def _page(sample: Sample, page_id: str) -> dict:
+def _page(sample: Sample, page_id: str) -> Page:
     pages = {page["id"]: page for page in _model(sample)["pages"]}
     assert page_id in pages, sorted(pages)
     return pages[page_id]
 
 
-def _plain(inlines: list[dict]) -> str:
+def _plain(inlines: list[Inline]) -> str:
     out = []
     for inline in inlines:
         if inline["type"] == "value":
@@ -321,8 +321,8 @@ def _plain(inlines: list[dict]) -> str:
     return "".join(out)
 
 
-def _step_lines(steps: list[dict]) -> list[str]:
-    lines = []
+def _step_lines(steps: list[StepLine]) -> list[str]:
+    lines: list[str] = []
     for step in steps:
         lines.append(f"{step['keyword']} {_plain(step['text'])}")
         argument = step.get("argument")
@@ -339,9 +339,11 @@ def _(page_id: str, name: str, docstring: str, sample: Sample) -> None:
     for index, block in enumerate(blocks):
         if block["type"] == "heading" and _plain(block["text"]) == name:
             steps = next(b for b in blocks[index + 1 :] if b["type"] == "steps")
+            assert steps["type"] == "steps"
             assert "\n".join(_step_lines(steps["steps"])) == docstring.rstrip("\n")
             return
-    raise AssertionError(f"no scenario {name!r} on {page_id}")
+    message = f"no scenario {name!r} on {page_id}"
+    raise AssertionError(message)
 
 
 @then("the page {string} shows the text {string}")
@@ -352,12 +354,13 @@ def _(page_id: str, text: str, sample: Sample) -> None:
 
 @then("the decision list shows:")
 def _(docstring: str, sample: Sample) -> None:
-    lines = []
+    lines: list[str] = []
     for block in _page(sample, "docs/decisions/index")["blocks"]:
         if block["type"] == "decision":
             lines.append(" · ".join([_plain(block["title"]), *(_plain(item) for item in block["meta"])]))
-            if block.get("summary"):
-                lines.append(block["summary"])
+            summary = block.get("summary")
+            if summary:
+                lines.append(summary)
     assert "\n".join(lines) == docstring.rstrip("\n")
 
 
@@ -367,14 +370,18 @@ def _(page_id: str, name: str, source: str, sample: Sample) -> None:
     for index, block in enumerate(blocks):
         if block["type"] == "heading" and _plain(block["text"]) == source:
             links = blocks[index + 1]
+            assert links["type"] == "links", links
             assert any(_plain(item).split(" · ")[0] == name for item in links["items"]), links
             return
-    raise AssertionError(f"no scenarios from {source!r} on {page_id}")
+    message = f"no scenarios from {source!r} on {page_id}"
+    raise AssertionError(message)
 
 
 @when("the documentation site is built")
 def _(sample: Sample) -> None:
-    sample.write("mkdocs.yml", "site_name: Shop\ndocs_dir: .kanon\ntheme:\n  name: material\nplugins:\n  - search\n  - kanon\n")
+    sample.write(
+        "mkdocs.yml", "site_name: Shop\ndocs_dir: .kanon\ntheme:\n  name: material\nplugins:\n  - search\n  - kanon\n"
+    )
     completed = subprocess.run(
         [sys.executable, "-m", "mkdocs", "build", "--strict", "--quiet"],
         cwd=sample.root,
@@ -388,7 +395,7 @@ def _(sample: Sample) -> None:
 
 @then("the site has a page for {string} that reads {string}")
 def _(page_id: str, text: str, sample: Sample) -> None:
-    folder = page_id[: -len("/index")] if page_id.endswith("/index") else page_id
+    folder = page_id.removesuffix("/index")
     page = sample.root / "site" / folder / "index.html"
     content = re.sub(r"<[^>]+>", " ", page.read_text(encoding="utf-8"))
     assert text in content, content[:2000]
@@ -402,4 +409,3 @@ def _(path: str, name: str, sample: Sample) -> None:
 @then("no pages are written")
 def _(sample: Sample) -> None:
     assert not (sample.root / ".kanon" / "pages.json").exists(), sample.output
-

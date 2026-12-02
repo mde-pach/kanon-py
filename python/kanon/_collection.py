@@ -1,5 +1,8 @@
-"""Collection: every ``.feature`` file in a tests folder's ``unit/`` or ``integration/``
-subfolder becomes a pytest module, with its step definitions, and no registration file."""
+"""Collection of ``.feature`` files.
+
+Every ``.feature`` file in a tests folder's ``unit/`` or ``integration/`` subfolder becomes a
+pytest module, with its step definitions, and no registration file.
+"""
 
 from __future__ import annotations
 
@@ -7,23 +10,29 @@ import hashlib
 import importlib.util
 import sys
 import types
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
+
+# pytest has no public way to tell a fixture function from another value.
 from _pytest.fixtures import getfixturemarker
 
-from kanon._project import Project, TestPlace
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from kanon._project import Project, TestPlace
 
 STEP_PREFIX = "pytestbdd_stepdef_"
 
 
 def _import_file(path: Path) -> types.ModuleType:
-    name = "kanon_steps_" + hashlib.sha1(str(path).encode()).hexdigest()[:16]
+    name = "kanon_steps_" + hashlib.sha1(str(path).encode(), usedforsecurity=False).hexdigest()[:16]
     if name in sys.modules:
         return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
-        raise ImportError(f"cannot import {path}")
+        message = f"cannot import {path}"
+        raise ImportError(message)
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     try:
@@ -34,7 +43,7 @@ def _import_file(path: Path) -> types.ModuleType:
     return module
 
 
-def step_files(project: Project, feature: Path, place: TestPlace) -> list[Path]:
+def step_files(project: Project, place: TestPlace) -> list[Path]:
     """List the files whose step definitions and fixtures a feature file uses.
 
     These are the Python files in its level subfolder, at any depth, and the ones directly in
@@ -42,7 +51,6 @@ def step_files(project: Project, feature: Path, place: TestPlace) -> list[Path]:
 
     Args:
         project: The project.
-        feature: The ``.feature`` file.
         place: Where the feature file sits.
 
     Returns:
@@ -59,11 +67,15 @@ class FeatureFile(pytest.Module):
 
     project: Project
     place: TestPlace
+    step_files: list[Path]
 
+    # pytest.Module builds its module in _getobj, which has no public counterpart: overriding it
+    # is how a collector of another file type supplies a module.
     def _getobj(self) -> types.ModuleType:
-        module = types.ModuleType("kanon_feature_" + hashlib.sha1(str(self.path).encode()).hexdigest()[:16])
+        digest = hashlib.sha1(str(self.path).encode(), usedforsecurity=False).hexdigest()[:16]
+        module = types.ModuleType("kanon_feature_" + digest)
         module.__file__ = str(self.path)
-        self.step_files = step_files(self.project, self.path, self.place)
+        self.step_files = step_files(self.project, self.place)
         for path in self.step_files:
             imported = _import_file(path)
             for name, value in vars(imported).items():

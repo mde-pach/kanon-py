@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 from pathlib import Path
 
-from kanon import _kanon, _doc_comments as doc_comments
+from kanon import _doc_comments as doc_comments
+from kanon import _kanon
 from kanon._gherkin import parse
 from kanon._project import load
 
@@ -24,7 +24,7 @@ def main(argv: list[str] | None = None) -> int:
         The exit code: 0 when nothing is found, 1 for violations, 2 for errors.
     """
     arguments = sys.argv[1:] if argv is None else argv
-    cwd = os.getcwd()
+    cwd = str(Path.cwd())
     found = _kanon.feature_files(cwd)
     messages = parse(Path(found[0]), found[1]) if found else ""
     extra: list[dict[str, object]] = []

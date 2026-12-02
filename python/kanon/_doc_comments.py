@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import ast
 import tomllib
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydoclint.visitor import Visitor
 
-from kanon._project import Project
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from kanon._project import Project
 
 KANON_OPTIONS = {
     "argTypeHintsInDocstring": False,
@@ -42,7 +44,7 @@ def check(project: Project) -> list[dict[str, Any]]:
         Diagnostics, in the form the core reads.
     """
     style = _style(project.root)
-    diagnostics = []
+    diagnostics: list[dict[str, object]] = []
     for path in sorted(project.files):
         if not path.endswith((".py", ".pyi")):
             continue
@@ -52,13 +54,13 @@ def check(project: Project) -> list[dict[str, Any]]:
             continue  # the core reports syntax errors
         visitor = Visitor(style=style, **KANON_OPTIONS)
         visitor.visit(tree)
-        for violation in visitor.violations:
-            diagnostics.append(
-                {
-                    "path": path,
-                    "line": violation.line or None,
-                    "rule": "doc-comment",
-                    "message": f"{violation.fullErrorCode}: {violation.msg}",
-                }
-            )
+        diagnostics.extend(
+            {
+                "path": path,
+                "line": violation.line or None,
+                "rule": "doc-comment",
+                "message": f"{violation.fullErrorCode}: {violation.msg}",
+            }
+            for violation in visitor.violations
+        )
     return diagnostics

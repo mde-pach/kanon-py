@@ -34,7 +34,12 @@ kanon = "kanon.mkdocs:KanonPlugin"
 
 [project.optional-dependencies]
 # The MkDocs adapter: `pip install "kanon[mkdocs]"`, then `plugins: [kanon]` in mkdocs.yml.
-mkdocs = [
+mkdev = [
+    "datamodel-code-generator>=0.107",
+    "mypy>=1.20",
+    "ruff>=0.14",
+]
+docs = [
     "mkdocs-material>=9.8.2",
     "mkdocstrings-python>=2.0.11",
 ]
@@ -45,6 +50,11 @@ module-name = "kanon._kanon"
 manifest-path = "Cargo.toml"
 
 [dependency-groups]
+dev = [
+    "datamodel-code-generator>=0.107",
+    "mypy>=1.20",
+    "ruff>=0.14",
+]
 docs = [
     "mkdocs-material>=9.8.2",
     "mkdocstrings-python>=2.0.11",
@@ -53,3 +63,43 @@ docs = [
 
 [tool.pydoclint]
 style = "google"
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+files = ["python/kanon", "tests"]
+mypy_path = "python"
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+# Libraries without type information.
+module = ["cucumber_expressions.*", "gherkin.*", "pydoclint.*", "pytest_socket"]
+ignore_missing_imports = true
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["core", "python/kanon/_model.py"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "COM812",  # conflicts with the formatter
+    "CPY001",  # no licence header: the licence is not chosen yet
+    "D203",    # D211 is used: no blank line before a class docstring
+    "D213",    # D212 is used: the summary on the first line
+    "D107",    # pydoclint's rule: a class's arguments are documented in the class docstring
+]
+
+[tool.ruff.lint.per-file-ignores]
+"*.pyi" = ["PYI021"]  # docstrings in the native module's stub show in editors
+"tests/*" = [
+    "D1",      # step functions are documented by the scenarios they run
+    "INP001",  # pytest's rootdir-based test modules, not a package
+    "S101",    # pytest's assert
+    "S603",    # running the sample project's pytest
+    "PLR2004", # expected values in scenarios
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"

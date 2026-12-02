@@ -6,20 +6,31 @@ import importlib.metadata
 import inspect
 import json
 import time
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import asdict, dataclass, field
+from typing import TYPE_CHECKING, Any, TypeAlias
 
 from kanon._gherkin import parse
-from kanon._project import Project
-from kanon.steps import DEFINITIONS, StepDefinition
+from kanon.steps import _DEFINITIONS, _StepDefinition
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    import pytest
+    from pytest_bdd.parser import Step
+
+    from kanon._project import Project
+
+# Cucumber Messages, as JSON objects: Kanon passes them through and reads a few fields.
+Message: TypeAlias = dict[str, Any]
+Pickle: TypeAlias = Message
 
 
 @dataclass
 class PickleIndex:
     """Finds the pickle and pickle step that pytest-bdd is running."""
 
-    envelopes: list[dict[str, Any]]
-    pickles: dict[tuple[str, int, tuple[str, ...]], dict[str, Any]] = field(default_factory=dict)
+    envelopes: list[Message]
+    pickles: dict[tuple[str, int, tuple[str, ...]], Pickle] = field(default_factory=dict)
     step_lines: dict[str, int] = field(default_factory=dict)
 
     @classmethod
@@ -49,7 +60,7 @@ class PickleIndex:
                 index.pickles[(pickle["uri"], scenarios.get(ids[0], 0), values)] = pickle
         return index
 
-    def pickle(self, uri: str, line: int, example: dict[str, Any]) -> dict[str, Any] | None:
+    def pickle(self, uri: str, line: int, example: dict[str, object]) -> Pickle | None:
         """Find a pickle by its file, its scenario's line and its example row.
 
         Args:
@@ -62,7 +73,7 @@ class PickleIndex:
         """
         return self.pickles.get((uri, line, tuple(str(value) for value in example.values())))
 
-    def pickle_step(self, pickle: dict[str, Any], line: int) -> dict[str, Any] | None:
+    def pickle_step(self, pickle: Pickle, line: int) -> Message | None:
         """Find a pickle step by the line of the step it comes from.
 
         Args:
@@ -74,11 +85,12 @@ class PickleIndex:
         """
         for step in pickle["steps"]:
             if self.step_lines.get(step["astNodeIds"][0]) == line:
-                return step
+                found: Message = step
+                return found
         return None
 
 
-def _walk(node: dict[str, Any], scenarios: dict[str, int], rows: dict[str, tuple[str, ...]], steps: dict[str, int]) -> None:
+def _walk(node: Message, scenarios: dict[str, int], rows: dict[str, tuple[str, ...]], steps: dict[str, int]) -> None:
     for child in node.get("children", []):
         for key in ("background", "scenario"):
             item = child.get(key)
@@ -95,12 +107,13 @@ def _walk(node: dict[str, Any], scenarios: dict[str, int], rows: dict[str, tuple
             _walk(child["rule"], scenarios, rows, steps)
 
 
-def _uri(envelope: dict[str, Any]) -> str | None:
+def _uri(envelope: Message) -> str | None:
     for key in ("source", "gherkinDocument", "pickle"):
         if key in envelope:
-            return envelope[key].get("uri")
+            return str(envelope[key]["uri"])
     if "parseError" in envelope:
-        return envelope["parseError"]["source"].get("uri")
+        uri = envelope["parseError"]["source"].get("uri")
+        return None if uri is None else str(uri)
     return None
 
 
@@ -123,7 +136,7 @@ class Fixture:
 
 
 def _library(module_name: str) -> tuple[str | None, str | None]:
-    top = module_name.split(".")[0]
+    top = module_name.split(".", 1)[0]
     distributions = importlib.metadata.packages_distributions().get(top, [top])
     name = distributions[0] if distributions else top
     try:
@@ -137,23 +150,30 @@ def _library(module_name: str) -> tuple[str | None, str | None]:
     for label in ("documentation", "docs", "homepage"):
         if label in urls:
             return name, urls[label]
-    return name, metadata.get("Home-page")
+    home = metadata.get_all("Home-page")
+    return name, home[0] if home else None
 
 
 class Report:
-    """Collects the run while pytest runs."""
+    """Collects the run while pytest runs.
+
+    Args:
+        project: The project, whose feature files are parsed before anything runs.
+    """
 
     def __init__(self, project: Project) -> None:
         self.project = project
         self.index = PickleIndex.build(project)
-        self.used: dict[str, StepDefinition] = {}
-        self.test_cases: dict[str, dict[str, Any]] = {}
-        self.finished: list[dict[str, Any]] = []
+        self.used: dict[str, _StepDefinition] = {}
+        self.test_cases: dict[str, Message] = {}
+        self.finished: list[Message] = []
         self.fixtures: dict[str, Fixture] = {}
+        # Every fixture pytest has set up in this session, by name.
+        self.fixture_definitions: dict[str, pytest.FixtureDef[object]] = {}
         # The feature files this session collected or ran: the report covers only those.
         self.uris: set[str] = set()
 
-    def definition(self, function: Any) -> StepDefinition | None:
+    def definition(self, function: Callable[..., object]) -> _StepDefinition | None:
         """Find Kanon's record of a step function.
 
         Args:
@@ -162,12 +182,12 @@ class Report:
         Returns:
             The definition, or ``None`` for a step not defined with Kanon's decorators.
         """
-        for definition in DEFINITIONS:
+        for definition in _DEFINITIONS:
             if definition.function is function:
                 return definition
         return None
 
-    def step(self, pickle: dict[str, Any], step: Any, function: Any, status: str) -> None:
+    def step(self, pickle: Pickle, step: Step, function: Callable[..., object] | None, status: str) -> None:
         """Record a step's outcome.
 
         Args:
@@ -182,7 +202,7 @@ class Report:
         case = self.test_cases.setdefault(
             pickle["id"], {"id": f"test-case-{pickle['id']}", "pickleId": pickle["id"], "testSteps": []}
         )
-        test_step: dict[str, Any] = {"id": f"test-step-{pickle_step['id']}", "pickleStepId": pickle_step["id"]}
+        test_step: Message = {"id": f"test-step-{pickle_step['id']}", "pickleStepId": pickle_step["id"]}
         definition = self.definition(function) if function is not None else None
         if definition is not None:
             self.used[definition.id] = definition
@@ -209,19 +229,17 @@ class Report:
             }
         )
 
-    def fixture(self, request: Any, name: str) -> None:
+    def fixture(self, name: str) -> None:
         """Record a fixture a step uses, and the fixtures it depends on.
 
         Args:
-            request: pytest's request for the running test.
             name: The fixture's name.
         """
         if name in self.fixtures or name == "request":
             return
-        definitions = request._fixturemanager.getfixturedefs(name, request.node)  # noqa: SLF001
-        if not definitions:
+        definition = self.fixture_definitions.get(name)
+        if definition is None:
             return
-        definition = definitions[-1]
         function = definition.func
         source = inspect.getsourcefile(function)
         relative = self.project.relative(source) if source else None
@@ -240,9 +258,9 @@ class Report:
         )
         if relative:
             for dependency in uses:
-                self.fixture(request, dependency)
+                self.fixture(dependency)
 
-    def json(self, success: bool) -> str:
+    def json(self, *, success: bool) -> str:
         """Build the run report the core reads.
 
         Args:
@@ -286,7 +304,6 @@ class Report:
             }
             for definition in self.used.values()
         ]
-        fixtures = [fixture.__dict__ for fixture in self.fixtures.values()]
+        fixtures = [asdict(fixture) for fixture in self.fixtures.values()]
         messages = "\n".join(json.dumps(envelope, separators=(",", ":")) for envelope in envelopes)
         return json.dumps({"messages": messages, "steps": steps, "fixtures": fixtures})
-
