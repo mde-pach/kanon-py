@@ -28,7 +28,7 @@ jobs:
           uv pip install --python .venv/bin/python maturin --group docs
           VIRTUAL_ENV=$PWD/.venv .venv/bin/maturin develop
       - name: Run the scenarios and write the pages
-        run: .venv/bin/pytest tests --kanon-pages
+        run: .venv/bin/pytest --kanon-pages
       - name: Build the site
         run: .venv/bin/mkdocs build --strict
         env:

@@ -1,0 +1,10 @@
+{% extends "_base/module.html.jinja" %}
+{#- Kanon: a folder's page opens with its README, or with this docstring when it has none, so the
+    documented module does not repeat it. -#}
+{% block docstring scoped %}
+  {% if not root %}
+    {% with docstring_sections = module.docstring.parsed %}
+      {% include "docstring.html.jinja" with context %}
+    {% endwith %}
+  {% endif %}
+{% endblock docstring %}

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, assert_never
 from mkdocs.config import config_options
 from mkdocs.config.base import Config
 from mkdocs.exceptions import PluginError
-from mkdocs.plugins import BasePlugin
+from mkdocs.plugins import BasePlugin, event_priority
 from mkdocs.structure.files import File, Files
 
 from kanon._project import load
@@ -26,18 +26,21 @@ if TYPE_CHECKING:
     from kanon._model import (
         Block,
         Entry,
-        FixtureLine,
         Generated,
         Inline,
         NavItem,
         Page,
         Site,
+        SourceCode,
         StepArgument,
+        StepDetail,
         StepLine,
         Target,
     )
 
 STYLESHEET = "assets/kanon.css"
+SCRIPT = "assets/kanon.js"
+CODE_LINKS = re.compile(r"<!-- kanon-links (.*?) -->(.*?</code>)", re.DOTALL)
 EXTENSIONS = (
     "attr_list",
     "md_in_html",
@@ -48,8 +51,26 @@ EXTENSIONS = (
     "pymdownx.superfences",
 )
 MARKDOWN_SPECIAL = "\\`*_[]<>#|{}"
-FORMAT = 2
-README_LINK = re.compile(r"\]\(([^)#\s]+)(#[^)\s]*)?\)")
+FORMAT = 3
+TEMPLATES = Path(__file__).parent / "templates"
+# How mkdocstrings documents a folder's code, as the code reference was reviewed: the signature
+# heads each name, its types link, and the source is one tab away.
+API_OPTIONS = {
+    "heading_level": 3,
+    "show_root_heading": False,
+    "members_order": "source",
+    "group_by_category": False,
+    "docstring_section_style": "list",
+    "separate_signature": True,
+    "show_signature_annotations": True,
+    "signature_crossrefs": True,
+    "merge_init_into_class": True,
+    "show_source": True,
+    "show_bases": True,
+    "show_labels": False,
+    "show_symbol_type_heading": True,
+    "show_symbol_type_toc": True,
+}
 
 
 class KanonConfig(Config):  # type: ignore[no-untyped-call]  # MkDocs' Config is untyped
@@ -75,6 +96,8 @@ class KanonPlugin(BasePlugin[KanonConfig]):  # type: ignore[no-untyped-call]  # 
             raise PluginError(message)
         return project.root / project.output / "pages.json"
 
+    # Before mkdocstrings reads its own configuration, so that it finds Kanon's templates.
+    @event_priority(50)
     def on_config(self, config: MkDocsConfig) -> MkDocsConfig:
         """Load the model, turn on the Markdown extensions it needs, and set the navigation.
 
@@ -100,8 +123,16 @@ class KanonPlugin(BasePlugin[KanonConfig]):  # type: ignore[no-untyped-call]  # 
             if extension not in config.markdown_extensions:
                 config.markdown_extensions.append(extension)
         config.extra_css.append(STYLESHEET)
+        config.extra_javascript.append(SCRIPT)
         if not config.nav:
             config.nav = [_nav_item(item) for item in site["nav"]]
+        mkdocstrings = config.plugins.get("mkdocstrings")
+        if mkdocstrings is not None:
+            # Kanon's templates lay the code out; Python's own documentation is linked from types.
+            if not mkdocstrings.config.get("custom_templates"):
+                mkdocstrings.config["custom_templates"] = str(TEMPLATES)
+            python = mkdocstrings.config["handlers"].setdefault("python", {})
+            python.setdefault("inventories", ["https://docs.python.org/3/objects.inv"])
         return config
 
     def on_files(self, files: Files, config: MkDocsConfig) -> Files:
@@ -121,14 +152,47 @@ class KanonPlugin(BasePlugin[KanonConfig]):  # type: ignore[no-untyped-call]  # 
         for file in list(files):
             if file.is_documentation_page() or file.src_uri.endswith(".json"):
                 files.remove(file)
-        ids = {page["id"] for page in self.site["pages"]}
         api = "mkdocstrings" in config.plugins
         for page in self.site["pages"]:
-            content = _render(page, ids, api=api, generated=self.site["generated"])
+            content = _render(page, api=api, generated=self.site["generated"])
             files.append(File.generated(config, page["id"] + ".md", content=content))
         css = (Path(__file__).parent / "kanon.css").read_text(encoding="utf-8")
         files.append(File.generated(config, STYLESHEET, content=css))
+        script = (Path(__file__).parent / "kanon.js").read_text(encoding="utf-8")
+        files.append(File.generated(config, SCRIPT, content=script))
         return files
+
+    def on_page_content(self, html_text: str, **_: object) -> str:
+        """Make the names a code block links to into links, once Pygments has highlighted it.
+
+        Args:
+            html_text: The page's HTML.
+
+        Returns:
+            The HTML, with those names linked.
+        """
+        return CODE_LINKS.sub(_link_names, html_text)
+
+
+def _link_names(match: re.Match[str]) -> str:
+    data = json.loads(html.unescape(match.group(1)))
+    code = match.group(2)
+    # The decorators and signature: up to the end of the first `def` or `class` line. The body follows.
+    found = [i for i in (code.find('<span class="k">def</span>'), code.find('<span class="k">class</span>')) if i >= 0]
+    end = code.find("\n", min(found)) if found else -1
+    parts = ["", code[:end], code[end:]] if end >= 0 else ["", "", code]
+    for link in data["links"]:
+        name = re.escape(link["name"])
+        anchor = f'<a class="kanon-{link["kind"]}" href="{html.escape(link["href"])}">{link["name"]}</a>'
+        pattern = re.compile(rf'<span class="(?:n|nd|nb)">{name}</span>')
+        for index in [1] if link["signature_only"] else [1, 2]:
+            parts[index] = pattern.sub(anchor, parts[index])
+    code = "".join(parts)
+    for name in data["defines"]:
+        for quote in ('"', "&quot;", "'", "&#39;"):
+            token = f"{quote}{name}{quote}"
+            code = code.replace(f">{token}</span>", f'><span class="kanon-defines">{token}</span></span>')
+    return code
 
 
 def _nav_item(item: NavItem) -> dict[str, Any]:
@@ -143,7 +207,9 @@ def _nav_item(item: NavItem) -> dict[str, Any]:
 
 
 def _escape(text: str) -> str:
-    return "".join("\\" + char if char in MARKDOWN_SPECIAL else char for char in text)
+    # Angle brackets become entities: Markdown keeps a backslash before them.
+    entities = {"<": "&lt;", ">": "&gt;"}
+    return "".join(entities.get(char) or ("\\" + char if char in MARKDOWN_SPECIAL else char) for char in text)
 
 
 def _code(text: str) -> str:
@@ -199,7 +265,9 @@ def _inlines(page_id: str, inlines: list[Inline], *, in_link: bool = False) -> s
             case "code":
                 out.append(_code(inline["text"]))
             case "value":
-                out.append(f"**{_escape(inline['text'])}**")
+                # Highlighted, so it is not mistaken for the step's bold keyword. Markdown still
+                # reads inside a span, so the text is escaped for it too.
+                out.append(f'<span class="kanon-value">{_escape(inline["text"])}</span>')
             case "placeholder":
                 out.append(_placeholder(inline["name"]))
             case "link":
@@ -217,7 +285,7 @@ def _html_inlines(page_id: str, inlines: list[Inline]) -> str:
             case "code":
                 out.append(f"<code>{html.escape(inline['text'])}</code>")
             case "value":
-                out.append(f"<strong>{html.escape(inline['text'])}</strong>")
+                out.append(f'<span class="kanon-value">{html.escape(inline["text"])}</span>')
             case "placeholder":
                 out.append(_placeholder(inline["name"]))
             case "link":
@@ -244,10 +312,14 @@ def _argument(argument: StepArgument | None) -> str:
         language = argument.get("media_type") or "text"
         body = f"```{language}\n{argument['content']}\n```"
     else:
+        # A data table reads as a list, like the steps: its first row names the columns, as
+        # Cucumber's tables do, and each other row is an item. Empty cells are left out.
         rows = argument["rows"]
-        widths = [max(len(row[index]) for row in rows) for index in range(len(rows[0]))] if rows else []
-        lines = ["| " + " | ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)) + " |" for row in rows]
-        body = "```gherkin\n" + "\n".join(lines) + "\n```"
+        if not rows:
+            return ""
+        items = "".join("- " + " · ".join(_code(cell) for cell in row if cell) + "\n" for row in rows[1:])
+        names = " · ".join(_escape(cell) for cell in rows[0] if cell)
+        body = f"{names}\n{{: .kanon-label }}\n\n{items}"
     return "\n" + _indent(body, 4) + "\n"
 
 
@@ -256,35 +328,42 @@ def _steps(page_id: str, steps: list[StepLine]) -> str:
     # strings or without.
     out = []
     for step in steps:
+        detail = step.get("detail")
+        if detail:
+            out.append(_step_detail(page_id, step, detail))
+            continue
         text = _inlines(page_id, step["text"])
-        definition = step.get("definition")
-        if definition:
-            text = f"[{text}]({_markdown_link(page_id, definition)})"
         out.append(f"- **{_escape(step['keyword'])}** {text}\n{_argument(step.get('argument'))}\n")
     return "".join(out)
 
 
-def _readme_links(page: Page, text: str, ids: set[str]) -> str:
-    """Point links to a README at the page it opens: Home, or its folder's area page."""
-    page_id = page["id"]
-    source = page.get("source")
-    base = posixpath.dirname(source) if source else posixpath.dirname(page_id)
+def _fence(code: str, language: str) -> str:
+    fence = "`" * max([3, *(len(run) + 1 for run in re.findall(r"`+", code))])
+    return f"{fence}{language}\n{code}\n{fence}"
 
-    def replace(match: re.Match[str]) -> str:
-        target, anchor = match.group(1), match.group(2) or ""
-        if "://" in target or not target.endswith("README.md"):
-            return match.group(0)
-        folder = posixpath.dirname(posixpath.normpath(posixpath.join(base, target)))
-        if folder in {"", "."}:
-            candidates = ["index"]
-        else:
-            candidates = [f"how-its-built/{folder}/index", f"what-it-does/{folder}/index", f"{folder}/index"]
-        found = next((candidate for candidate in candidates if candidate in ids), None)
-        if found is None:
-            return match.group(0)
-        return f"]({posixpath.relpath(found + '.md', posixpath.dirname(page_id) or '.')}{anchor})"
 
-    return README_LINK.sub(replace, text)
+def _source(page_id: str, source: SourceCode) -> str:
+    # The names that lead elsewhere are linked once Pygments has highlighted the code.
+    links = [{**link, "href": _html_link(page_id, link["target"])} for link in source["links"]]
+    data = html.escape(json.dumps({"links": links, "defines": source["defines"]}))
+    out = f"<!-- kanon-links {data} -->\n\n{_fence(source['code'], source['language'])}\n\n"
+    where = source.get("source")
+    if where:
+        out += f"{_code(where)}\n{{: .kanon-meta .kanon-source }}\n\n"
+    return out
+
+
+def _step_detail(page_id: str, step: StepLine, detail: StepDetail) -> str:
+    # The step stays one line; opening it shows the step definition that ran it.
+    summary = f"<strong>{html.escape(step['keyword'])}</strong> {_html_inlines(page_id, step['text'])}"
+    doc = detail.get("doc")
+    body = (doc.strip() + "\n\n" if doc else "") + _source(page_id, detail["code"])
+    anchor = f' id="{step["id"]}"' if step.get("id") else ""
+    out = f'<details class="kanon-step"{anchor} markdown>\n<summary>{summary}</summary>\n\n{body}</details>\n\n'
+    argument = _argument(step.get("argument"))
+    if argument:
+        out += f'<div class="kanon-step-argument" markdown>\n{argument.replace(chr(10) + "    ", chr(10))}\n</div>\n\n'
+    return out
 
 
 def _entries(page_id: str, items: list[Entry]) -> str:
@@ -296,53 +375,7 @@ def _entries(page_id: str, items: list[Entry]) -> str:
     return "".join(out) + "\n"
 
 
-def _cards(page_id: str, items: list[Entry]) -> str:
-    # Material's grid cards: a list inside a "grid cards" block.
-    body = "".join(
-        f"-   **{_inlines(page_id, item['title'])}**\n\n"
-        + (f"    {item['summary']}\n\n" if item.get("summary") else "")
-        for item in items
-    )
-    return f'<div class="grid cards" markdown>\n\n{body}</div>\n\n'
-
-
-def _fixture_list(page_id: str, items: list[FixtureLine], depth: int = 0) -> str:
-    out = []
-    for item in items:
-        name = _code(item["name"])
-        target = item.get("target")
-        text = f"[{name}]({_markdown_link(page_id, target)})" if target else name
-        library = item.get("library")
-        summary = item.get("summary")
-        line = (
-            "    " * depth
-            + f"- {text}"
-            + (f" ({_escape(library)})" if library else "")
-            + (f": {summary}" if summary else "")
-        )
-        out.append(line + "\n" + _fixture_list(page_id, item["children"], depth + 1))
-    return "".join(out)
-
-
-def _table(header: list[str], rows: list[list[str]]) -> str:
-    def row(cells: list[str]) -> str:
-        # A cell may hold a line break (Gherkin's \n): it stays inside its cell.
-        return "| " + " | ".join(_escape(cell).replace("\n", "<br>") for cell in cells) + " |\n"
-
-    return row(header) + "| " + " | ".join("---" for _ in header) + " |\n" + "".join(row(cells) for cells in rows)
-
-
-def _definition_heading(anchor: str, keyword: str, title: str) -> str:
-    # HTML, so the table of contents leaves step and fixture definitions out.
-    return f'<h3 id="{anchor}"><span class="kanon-keyword">{html.escape(keyword)}</span> {title}</h3>\n\n'
-
-
-def _definition(page_id: str, heading: str, meta: list[list[Inline]], doc: str | None) -> str:
-    out = heading + (_meta(page_id, meta) if meta else "")
-    return out + (doc.strip() + "\n\n" if doc else "")
-
-
-def _block(page: Page, block: Block, ids: set[str], *, api: bool) -> str:  # noqa: C901, PLR0911, PLR0912  # one case per block type
+def _block(page: Page, block: Block, *, api: bool) -> str:  # noqa: C901, PLR0911, PLR0912  # one case per block type
     page_id = page["id"]
     match block["type"]:
         case "heading":
@@ -354,35 +387,26 @@ def _block(page: Page, block: Block, ids: set[str], *, api: bool) -> str:  # noq
         case "meta":
             return _meta(page_id, block["items"])
         case "markdown":
-            return _readme_links(page, block["text"].strip(), ids) + "\n\n"
+            return block["text"].strip() + "\n\n"
         case "label":
             return f"{_escape(block['text'])}\n{{: .kanon-label }}\n\n"
         case "steps":
             return _steps(page_id, block["steps"])
         case "paragraph":
             return _inlines(page_id, block["text"]) + "\n\n"
-        case "implementation":
-            # Collapsed, as mkdocstrings shows source code; Pygments highlights it.
-            fence = "`" * max([3, *(len(run) + 1 for run in re.findall(r"`+", block["code"]))])
-            body = _indent(f"{fence}{block['language']}\n{block['code']}\n{fence}", 4)
-            return f'??? quote "Implementation"\n\n{body}\n\n'
         case "examples":
-            return f"{_escape(block['title'])}\n{{: .kanon-label }}\n\n" + _table(block["header"], block["rows"]) + "\n"
+            # A list, like a step's data table: the header names the columns, each row is an item.
+            names = " · ".join(_escape(cell) for cell in block["header"])
+            items = "".join("- " + " · ".join(_code(cell) for cell in row) + "\n" for row in block["rows"])
+            return f"{_escape(block['title'])} ({names})\n{{: .kanon-label }}\n\n{items}\n"
         case "entries":
             return _entries(page_id, block["items"])
-        case "cards":
-            return _cards(page_id, block["items"])
-        case "fixtures":
-            return _fixture_list(page_id, block["items"]) + "\n"
-        case "definition":
-            code = f"<code>{html.escape(block['expression'])}</code>"
-            heading = _definition_heading(block["id"], block["keyword"], code)
-            return _definition(page_id, heading, block["meta"], block.get("doc"))
         case "api":
             if not api:
                 return ""
+            options = "".join(f"      {key}: {json.dumps(value)}\n" for key, value in API_OPTIONS.items())
             return "".join(
-                f"::: {module['name']}\n    options:\n      heading_level: 3\n\n"
+                f"::: {module['name']}\n    options:\n{options}\n"
                 for module in block["modules"]
                 if module["language"] == "python"
             )
@@ -394,18 +418,19 @@ def _block(page: Page, block: Block, ids: set[str], *, api: bool) -> str:  # noq
             if block["superseded"]:
                 return f'<div class="kanon-superseded" markdown>\n\n{section}</div>\n\n'
             return section
+        case "code":
+            return _source(page_id, block["code"])
         case "links":
             return "".join(f"- {_inlines(page_id, item)}\n" for item in block["items"]) + "\n"
         case unknown:
             assert_never(unknown)
 
 
-def _render(page: Page, ids: set[str], *, api: bool, generated: Generated) -> str:
+def _render(page: Page, *, api: bool, generated: Generated) -> str:
     """Render one page of the model as Markdown for Material for MkDocs.
 
     Args:
         page: The page, as in ``pages.json``.
-        ids: Every page id of the site, to point README links at their pages.
         api: Whether mkdocstrings renders the Python API sections.
         generated: When and from which commit the site was generated, for the page's last line.
 
@@ -417,20 +442,25 @@ def _render(page: Page, ids: set[str], *, api: bool, generated: Generated) -> st
     for index, block in enumerate(blocks):
         following = blocks[index + 1] if index + 1 < len(blocks) else None
         # An API section this renderer does not document is left out with its heading.
-        api_heading = block["type"] == "heading" and block["id"] == "api"
-        empty_api = following is not None and following["type"] == "api" and not _block(page, following, ids, api=api)
+        api_heading = block["type"] == "heading" and following is not None and following["type"] == "api"
+        empty_api = following is not None and following["type"] == "api" and not _block(page, following, api=api)
         if api_heading and empty_api:
             continue
-        out += _block(page, block, ids, api=api)
+        out += _block(page, block, api=api)
     return out + _provenance(page, generated)
 
 
 def _provenance(page: Page, generated: Generated) -> str:
-    parts = [f"Generated on {generated['date']}"]
     commit = generated.get("commit")
+    commit_url = generated.get("commit_url")
+    line = f"Generated on {generated['date']}"
     if commit:
-        parts[0] += f" from commit {_code(commit)}"
+        shown = _code(commit)
+        line += f" from commit [{shown}]({commit_url})" if commit_url else f" from commit {shown}"
     source = page.get("source")
-    if source:
-        parts.append(f"source {_code(source)}")
-    return "\n---\n\n" + " · ".join(parts) + "\n{: .kanon-meta }\n"
+    # A Feature's page shows its file at the top already.
+    if source and page["kind"] != "feature":
+        source_url = page.get("source_url")
+        shown = _code(source)
+        line += f" · source [{shown}]({source_url})" if source_url else f" · source {shown}"
+    return "\n---\n\n" + line + "\n{: .kanon-meta }\n"

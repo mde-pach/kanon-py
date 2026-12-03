@@ -1,7 +1,23 @@
-# Kanon checks and documents this package with itself. The core's shared features, in the
-# core submodule, are this package's scenarios, and the core's decision records are its own.
-source = "."
-decisions = "core/docs/decisions"
+# Kanon checks and documents this package with itself: its code, and the scenarios beside each
+# entry point, which test the package as its users use it.
+source = "python"
+
+# What a project uses: the parts it installs, imports or runs.
+[[entrypoint]]
+name = "pytest plugin"
+path = "python/kanon/pytest_plugin"
+
+[[entrypoint]]
+name = "Step keywords"
+path = "python/kanon/steps"
+
+[[entrypoint]]
+name = "kanon command"
+path = "python/kanon/command"
+
+[[entrypoint]]
+name = "MkDocs plugin"
+path = "python/kanon/mkdocs"
 
 [docs]
 include = ["docs/guides/getting-started.md", "docs/guides/documentation-site.md", "docs/guides/contributing.md"]

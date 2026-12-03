@@ -247,6 +247,9 @@ class Report:
         if relative not in self.project.files:
             relative = None  # a library, even when installed inside the project folder
         library, docs = (None, None) if relative else _library(function.__module__)
+        if library == "pytest":
+            # pytest documents each of its fixtures at its own anchor.
+            docs = f"https://docs.pytest.org/en/stable/reference/reference.html#std-fixture-{name}"
         uses = [argument for argument in definition.argnames if argument != "request"]
         self.fixtures[name] = Fixture(
             name=name,

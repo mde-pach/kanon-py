@@ -1,0 +1,64 @@
+{% extends "_base/class.html.jinja" %}
+{#- A class without a constructor of its own is headed as Python declares it: `class Name(Base)`. -#}
+{% block heading scoped %}
+  {% if config.show_symbol_type_heading %}<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>{% endif %}
+  <span class="doc doc-object-name doc-class-name">{{ class_name }}</span>
+  {%- if "__init__" not in all_members and class.bases -%}
+    (<span class="kanon-bases">{% for expression in class.bases %}{% include "expression.html.jinja" with context %}{% if not loop.last %}, {% endif %}{% endfor %}</span>)
+  {%- endif %}
+{% endblock heading %}
+{#- Kanon: under the signature, two tabs: the docstring as documentation, or the source; the members follow. -#}
+{% block contents scoped %}
+{% if config.show_source and class.source %}
+  {% set tab = html_id|replace(".", "-") %}
+  <div class="tabbed-set tabbed-alternate kanon-doc-tabs" data-tabs="1:2">
+    <input checked="checked" id="{{ tab }}--definition" name="{{ tab }}--tabs" type="radio">
+    <input id="{{ tab }}--source" name="{{ tab }}--tabs" type="radio">
+    <div class="tabbed-labels">
+      <label for="{{ tab }}--definition">Definition</label>
+      <label for="{{ tab }}--source">Source</label>
+    </div>
+    <div class="tabbed-content">
+      <div class="tabbed-block">
+  {% if config.show_bases and class.bases and "__init__" in all_members %}
+    <p class="doc doc-class-bases">
+      Bases: {% for expression in class.bases -%}
+        <code>
+          {%- with backlink_type = "subclassed-by" -%}
+            {%- include "expression.html.jinja" with context -%}
+          {%- endwith -%}
+        </code>{% if not loop.last %}, {% endif %}
+      {% endfor -%}
+    </p>
+  {% endif %}
+  {% with docstring_sections = class.docstring.parsed %}
+    {% include "docstring.html.jinja" with context %}
+  {% endwith %}
+
+      </div>
+      <div class="tabbed-block">
+        {{ class.source|highlight(language="python", linestart=class.lineno or 0, linenums=True, id_prefix=html_id ~ "--source--") }}
+        <p class="kanon-source-path"><code>{{ class|source_location }}:{{ class.lineno }}</code></p>
+      </div>
+    </div>
+  </div>
+{% else %}
+  {% if config.show_bases and class.bases and "__init__" in all_members %}
+    <p class="doc doc-class-bases">
+      Bases: {% for expression in class.bases -%}
+        <code>
+          {%- with backlink_type = "subclassed-by" -%}
+            {%- include "expression.html.jinja" with context -%}
+          {%- endwith -%}
+        </code>{% if not loop.last %}, {% endif %}
+      {% endfor -%}
+    </p>
+  {% endif %}
+  {% with docstring_sections = class.docstring.parsed %}
+    {% include "docstring.html.jinja" with context %}
+  {% endwith %}
+{% endif %}
+  {% set root = False %}
+  {% set heading_level = heading_level + 1 %}
+  {% include "children.html.jinja" with context %}
+{% endblock contents %}

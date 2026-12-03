@@ -1,5 +1,5 @@
 # This package's documentation, arranged by Kanon from a passing run:
-#   pytest tests --kanon-pages && mkdocs build
+#   pytest --kanon-pages && mkdocs build
 site_name: Kanon for Python
 site_description: Documentation that can't drift from the code, for Python projects.
 site_url: https://mde-pach.github.io/kanon-py/
@@ -31,7 +31,7 @@ theme:
     - navigation.instant.progress
     - navigation.tracking
     - navigation.tabs
-    - navigation.sections
+    - navigation.expand
     - navigation.indexes
     - navigation.top
     - navigation.footer
@@ -48,14 +48,9 @@ plugins:
   - mkdocstrings:
       handlers:
         python:
-          paths: [python, tests]
+          paths: [python]
+          # Kanon sets how each name is laid out; these say which names are the API.
           options:
-            docstring_section_style: list
-            show_root_heading: true
-            show_root_full_path: true
-            show_source: false
-            show_signature_annotations: true
-            separate_signature: true
             # Private names, pytest's hooks and MkDocs' plugin events are not the API.
             filters: ["!^_", "!^pytest_", "!^on_"]
             show_attribute_values: false

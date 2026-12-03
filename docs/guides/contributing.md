@@ -16,15 +16,21 @@ maturin develop
 Then:
 
 ```sh
-pytest tests                  # the core's shared features, with this package's steps
+pytest                        # the scenarios beside each entry point
 kanon check                   # Kanon's checks on this repository
 ruff check && ruff format --check && mypy
 cargo fmt --check && cargo clippy --all-targets -- -D warnings
-pytest tests --kanon-pages    # the documentation model
+pytest --kanon-pages          # the documentation model
 mkdocs serve                  # the site
 ```
 
-A change to Kanon's behaviour lands in the core first. Moving the pin brings it here:
+Each entry point (the pytest plugin, the step keywords, the `kanon` command and the MkDocs
+plugin) has its scenarios in its folder's `__tests__/integration/`: they use the package as its
+users do. The steps of every folder work on one sample project, the `sample` fixture of the root
+`conftest.py`.
+
+A change to the core lands there first. Moving the pin brings it here, and this package's
+scenarios say what it changes for the package's users:
 
 ```sh
 git submodule update --remote core

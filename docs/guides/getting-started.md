@@ -9,8 +9,22 @@ core, which takes a few minutes and needs [Rust](https://rustup.rs):
 pip install "kanon @ git+https://github.com/mde-pach/kanon-py"
 ```
 
-It needs Python 3.11 or later; pytest comes with it. The pytest plugin stays off in a project
-without a `kanon.toml`.
+It needs Python 3.11 or later, and brings pytest, pytest-bdd, pytest-socket, coverage,
+pydoclint, and Cucumber's `gherkin-official` and `cucumber-expressions`.
+
+## How it fits with pytest
+
+Kanon is a pytest plugin, built on [pytest-bdd](https://pytest-bdd.readthedocs.io/):
+
+- It turns on in a project with a `kanon.toml`, and stays off without one.
+- It collects every `.feature` file in a tests folder by itself: there is no `scenarios()` call
+  to write.
+- Steps are defined with `kanon.given`, `kanon.when` and `kanon.then`, which take
+  [Cucumber Expressions](https://github.com/cucumber/cucumber-expressions) such as
+  `the cart holds {int} items`, in place of pytest-bdd's own decorators and parsers.
+- Your existing `test_*.py` tests keep running as before, in any folder. They are not part of
+  the documentation, and like every test they can't reach a host outside the project's
+  `local_hosts`.
 
 ## Declare the project
 
@@ -25,9 +39,9 @@ source = "app"
 ## Write a scenario
 
 Scenarios live in a `__tests__` folder beside the code they cover. Its `unit/` or
-`integration/` subfolder sets their level. Every `.py` file in that subfolder, and every one
-directly in `__tests__/`, holds step definitions and fixtures for its scenarios; `conftest.py`
-works as pytest has it.
+`integration/` subfolder sets their level. Every `.py` file in that subfolder, whatever its
+name, and every one directly in `__tests__/`, holds step definitions and fixtures for its
+scenarios; `conftest.py` works as pytest has it.
 
 ```text
 src/shop/
@@ -45,9 +59,10 @@ Feature: Cart
     Then the cart holds 0 items
 ```
 
-Steps use Cucumber Expressions. The values an expression matches go to the step function's
-first parameters, in order; the other parameters are pytest fixtures. A step's data table and
-doc string arrive as pytest-bdd's `datatable` and `docstring` parameters.
+The values an expression matches go to the step function's first parameters, in order; the
+other parameters are pytest fixtures. A step passes what it builds to the next ones through a
+fixture, with `target_fixture`. A step's data table and doc string arrive as the `datatable`
+and `docstring` parameters.
 
 ```python
 from kanon import given, then
@@ -72,13 +87,40 @@ pytest
 kanon check
 ```
 
-pytest runs every scenario. A unit scenario runs only its own folder's code, not its
-subfolders' or any other folder's, and opens no network connection; an integration scenario may
-connect to the project's own hosts, `local_hosts` in `kanon.toml`.
+pytest runs every scenario, and your other tests. A unit scenario runs only its own folder's
+code, not its subfolders' or any other folder's: Kanon records the code each unit scenario
+runs, with per-test coverage, and fails one that ran another folder's code, so unit runs are
+slower than plain pytest. A unit scenario opens no network connection; an integration scenario
+may connect to the project's own hosts, `local_hosts` in `kanon.toml`.
+
+`pytest --kanon-pages` also writes the documentation model, and `pytest --kanon-report PATH`
+saves the run's report for [`kanon pages`](https://mde-pach.github.io/kanon/docs/guides/command#kanon-pages).
+Pages are written only when the run passed, and cover only the scenarios that ran: a run with
+`-k` documents what it selected. Kanon has not been tried with pytest-xdist yet.
+
+## Replace another folder's code
 
 When the code under test calls another folder, the unit scenario replaces that code: injected
-where the code takes it as an argument, patched where it does not. Here `shop/cart.py` imports
-`shop.pricing.rates`, which the step patches with pytest's `monkeypatch`:
+where the code takes it as an argument, patched where it does not. Here the cart prices its
+items with the `pricing` folder:
+
+```python
+# src/shop/pricing/rates.py
+def rate(item: str) -> int:
+    return LIST_PRICES[item]
+```
+
+```python
+# src/shop/cart.py
+from shop.pricing import rates
+
+
+def price(items: list[str]) -> int:
+    return sum(rates.rate(item) for item in items)
+```
+
+A unit scenario of `src/shop` replaces `rates` with pytest's `monkeypatch`, so that only the
+cart's own code runs:
 
 ```python
 import pytest
@@ -87,17 +129,21 @@ from kanon import given
 from shop import cart
 
 
-@given("prices are fixed")
+@given("every item costs 2")
 def _(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cart, "rates", lambda item: 2)
+    monkeypatch.setattr(cart.rates, "rate", lambda item: 2)
 ```
+
+An integration scenario of `src/shop` runs the real `pricing` instead.
+
+## Check the project
 
 `kanon check` checks the folders, the imports of steps, the decision records, the links and the
 doc comments, in the docstring style set by `[tool.pydoclint]` in `pyproject.toml`. It prints
-one line per violation and exits with 1 when it finds any. To adopt Kanon in an existing
-project, `kanon baseline` records today's violations; `kanon check` then fails only on new ones.
-The [kanon command](https://mde-pach.github.io/kanon/docs/guides/command) page describes every
-command.
+one line per violation and exits with 1 when it finds any. Run it in CI beside `pytest`.
 
-Each rule, with its exact messages, is shown by the scenarios on the
-[Shared features](../../core/compatibility/features/README.md) page.
+To adopt Kanon in an existing project, `kanon baseline` records today's violations;
+`kanon check` then fails only on new ones. The
+[kanon command](https://mde-pach.github.io/kanon/docs/guides/command) page describes every
+command, and [Checks and the baseline](https://mde-pach.github.io/kanon/docs/concepts/checks)
+every rule.
