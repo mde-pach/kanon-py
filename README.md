@@ -16,9 +16,10 @@ no longer holds, a test fails instead of a page quietly going stale.
 - **Boundaries that are checked.** A unit scenario runs only its own folder's code, no test
   reaches a service the project doesn't run, and `kanon check` checks the layout, the imports of
   steps, the decision records, the links and the docstrings.
-- **A documentation site, generated from a passing run**, with Material for MkDocs: what the
-  system does, how it is built, each feature with its scenarios and the step definitions and
-  fixtures they use, each folder's code, and the decisions.
+- **A documentation site, generated from a passing run**, with Material for MkDocs: the
+  project's entry points and its internals, each feature with its scenarios and the step
+  definitions and fixtures they use, each folder's code, and the decision records, when there
+  are any.
 
 ## How it works
 

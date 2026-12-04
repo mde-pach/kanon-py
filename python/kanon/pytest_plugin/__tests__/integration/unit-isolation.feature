@@ -17,6 +17,7 @@ Feature: Unit scenarios replace other folders
     Given a step definition "the cart is priced" in "src/shop/__tests__/unit" that calls the code in "src/shop"
     When the tests run
     Then 1 scenario fails because it ran code from "src/shop/pricing"
+    And the failure shows no code of Kanon's own
 
   Scenario: A unit scenario that replaces the other folder passes
     Given a step definition "the cart is priced" in "src/shop/__tests__/unit" that calls the code in "src/shop" with "src/shop/pricing" replaced

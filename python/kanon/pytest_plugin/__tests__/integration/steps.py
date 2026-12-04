@@ -99,6 +99,11 @@ def _(count: int, folder: str, sample: Sample) -> None:
     assert f"A unit scenario ran code from another folder: {folder}/" in sample.output, sample.output
 
 
+@then("the failure shows no code of Kanon's own")
+def _(sample: Sample) -> None:
+    assert "kanon/pytest_plugin" not in sample.output, sample.output
+
+
 @then("the steps ran:")
 def _(docstring: str, sample: Sample) -> None:
     assert sample.steps_ran().rstrip("\n") == docstring.rstrip("\n")
@@ -117,6 +122,11 @@ def _(title: str, text: str, sample: Sample) -> None:
 @then("the page {string} lists {string}")
 def _(title: str, name: str, sample: Sample) -> None:
     assert any(entry == name for entry, _ in sample.entries(title)), sample.entries(title)
+
+
+@then("the page {string} does not list {string}")
+def _(title: str, name: str, sample: Sample) -> None:
+    assert all(entry != name for entry, _ in sample.entries(title)), sample.entries(title)
 
 
 @then("the page {string} lists {string}: {string}")
@@ -172,3 +182,38 @@ def _(title: str, name: str, source: str, sample: Sample) -> None:
 @then("no pages are written")
 def _(sample: Sample) -> None:
     assert not sample.has_pages(), sample.output
+
+
+@then("on the page {string}, the step {string} opens on its step definition in {string}")
+def _(title: str, expression: str, folder: str, sample: Sample) -> None:
+    detail = sample.opened_step(title, expression)["detail"]
+    assert detail is not None
+    source = detail["code"]["source"]
+    assert source is not None
+    assert source.startswith(f"{folder}/"), source
+
+
+@then("the page {string} shows the support code {string}")
+def _(title: str, name: str, sample: Sample) -> None:
+    headings = [block for block in sample.page(title)["blocks"] if block["type"] == "heading"]
+    assert any(block["id"] == f"support-code-{name.lower()}" for block in headings), headings
+
+
+@then("the page {string} shows the interface:")
+def _(title: str, docstring: str, sample: Sample) -> None:
+    blocks = sample.page(title)["blocks"]
+    start = next(i for i, block in enumerate(blocks) if block["type"] == "heading" and block["id"] == "interface")
+    block = blocks[start + 1]
+    assert block["type"] == "code", block
+    assert block["code"]["language"] == "console", block
+    assert block["code"]["code"] == docstring, block["code"]["code"]
+
+
+@then("the navigation section {string} opens with the page {string}")
+def _(section: str, title: str, sample: Sample) -> None:
+    assert sample.nav_section(section)["page"] == sample.page(title)["id"]
+
+
+@then("the navigation section {string} holds:")
+def _(section: str, docstring: str, sample: Sample) -> None:
+    assert sample.nav_outline(sample.nav_section(section)["children"]) == docstring.rstrip("\n")

@@ -9,8 +9,8 @@ core, which takes a few minutes and needs [Rust](https://rustup.rs):
 pip install "kanon @ git+https://github.com/mde-pach/kanon-py"
 ```
 
-It needs Python 3.11 or later, and brings pytest, pytest-bdd, pytest-socket, coverage,
-pydoclint, and Cucumber's `gherkin-official` and `cucumber-expressions`.
+It needs Python 3.11 or later, and brings pytest, pytest-bdd, pytest-asyncio, pytest-socket,
+coverage, pydoclint, and Cucumber's `gherkin-official` and `cucumber-expressions`.
 
 ## How it fits with pytest
 
@@ -80,6 +80,31 @@ def _(count: int, cart: Cart) -> None:
     assert len(cart) == count
 ```
 
+### Async steps
+
+A step function may be `async def`. It runs on the event loop
+[pytest-asyncio](https://pytest-asyncio.readthedocs.io/) gives the test, the one its async
+fixtures run on, and what it sets in context variables stays set for the steps after it. A
+step that opens a request scope, a session or a transaction leaves it open for the next ones.
+
+```python
+import pytest_asyncio
+from kanon import given, then
+
+from shop.cart import Cart
+from shop.store import Store
+
+
+@pytest_asyncio.fixture
+async def store() -> Store:
+    return await Store.open()
+
+
+@given("a cart in the store", target_fixture="cart")
+async def _(store: Store) -> Cart:
+    return await store.new_cart()
+```
+
 ## Run
 
 ```sh
@@ -138,8 +163,9 @@ An integration scenario of `src/shop` runs the real `pricing` instead.
 
 ## Check the project
 
-`kanon check` checks the folders, the imports of steps, the decision records, the links and the
-doc comments, in the docstring style set by `[tool.pydoclint]` in `pyproject.toml`. It prints
+`kanon check` checks the folders, the imports of steps, the decision records, the links, the
+doc comments, in the docstring style each file is written in, and that pytest's `testpaths`
+leaves out no tests folder. It prints
 one line per violation and exits with 1 when it finds any. Run it in CI beside `pytest`.
 
 To adopt Kanon in an existing project, `kanon baseline` records today's violations;

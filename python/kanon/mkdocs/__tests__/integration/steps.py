@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from kanon.steps import given, then, when
@@ -38,3 +39,10 @@ def _(sample: Sample) -> None:
 @then("the site's page {string} reads {string}")
 def _(title: str, text: str, sample: Sample) -> None:
     assert text in sample.site_page(title)
+
+
+@then("the site's page {string} shows {string} as code, linked to {string}")
+def _(title: str, name: str, identifier: str, sample: Sample) -> None:
+    html = sample.site_html(title)
+    link = re.compile(rf'<a [^>]*href="[^"]*#{re.escape(identifier)}"[^>]*><code>{re.escape(name)}</code></a>')
+    assert link.search(html), html

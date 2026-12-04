@@ -75,3 +75,40 @@ Feature: Step definitions
       """
     When the tests run
     Then 1 scenario fails
+
+  Scenario: An async step runs on the loop of the test's async fixtures
+    Given the file "src/orders/__tests__/integration/steps.py":
+      """
+      import asyncio
+      import contextvars
+
+      import pytest_asyncio
+      from kanon import given, then
+
+      current = contextvars.ContextVar("current", default=None)
+
+
+      @pytest_asyncio.fixture
+      async def loop() -> asyncio.AbstractEventLoop:
+          return asyncio.get_running_loop()
+
+
+      @given("an order is current")
+      async def _() -> None:
+          current.set("order-1")
+
+
+      @then("the order is still current, on the fixtures' loop")
+      async def _(loop: asyncio.AbstractEventLoop) -> None:
+          assert current.get() == "order-1"
+          assert asyncio.get_running_loop() is loop
+      """
+    And the file "src/orders/__tests__/integration/order.feature":
+      """
+      Feature: Order
+        Scenario: The current order
+          Given an order is current
+          Then the order is still current, on the fixtures' loop
+      """
+    When the tests run
+    Then 1 scenario passes

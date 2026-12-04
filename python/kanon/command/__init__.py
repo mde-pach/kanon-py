@@ -8,6 +8,7 @@ from pathlib import Path
 
 from kanon import _doc_comments as doc_comments
 from kanon import _kanon
+from kanon import _test_paths as test_paths
 from kanon._gherkin import parse
 from kanon._project import load
 
@@ -30,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     extra: list[dict[str, object]] = []
     project = load(cwd)
     if project is not None and arguments[:1] and arguments[0] in COMMANDS_THAT_CHECK:
-        extra = doc_comments.check(project)
+        extra = doc_comments.check(project) + test_paths.check(project)
     code, stdout, stderr = _kanon.run(arguments, cwd, messages, json.dumps(extra))
     sys.stdout.write(stdout)
     sys.stderr.write(stderr)

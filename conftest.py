@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 if TYPE_CHECKING:
-    from kanon._model import Block, Inline, Page, Site, StepLine
+    from kanon._model import Block, Inline, NavItem, Page, Site, StepLine
 
 # The steps a sample project's step definitions log, so a scenario can check what ran.
 LOGGING = """import json
@@ -239,9 +239,12 @@ class Sample:
 
     def site_page(self, title: str) -> str:
         """The text of a page of the built site."""
+        return re.sub(r"<[^>]+>", " ", self.site_html(title))
+
+    def site_html(self, title: str) -> str:
+        """The HTML of a page of the built site."""
         folder = self.page(title)["id"].removesuffix("/index").removesuffix("index")
-        page = self.root / "site" / folder / "index.html"
-        return re.sub(r"<[^>]+>", " ", page.read_text(encoding="utf-8"))
+        return (self.root / "site" / folder / "index.html").read_text(encoding="utf-8")
 
     # Reading the documentation model.
 
@@ -259,6 +262,21 @@ class Sample:
         pages = [page for page in self.model()["pages"] if page["title"] == title]
         assert len(pages) == 1, sorted(page["title"] for page in self.model()["pages"])
         return pages[0]
+
+    def nav_section(self, title: str) -> NavItem:
+        """The section of the site's navigation with this title."""
+        sections = [item for item in self.model()["nav"] if item["title"] == title]
+        assert len(sections) == 1, [item["title"] for item in self.model()["nav"]]
+        return sections[0]
+
+    def nav_outline(self, items: list[NavItem], depth: int = 0) -> str:
+        """Navigation items, one title per line, each indented under its section."""
+        return "\n".join(
+            line
+            for item in items
+            for line in ["  " * depth + item["title"], self.nav_outline(item["children"], depth + 1)]
+            if line
+        )
 
     def scenario_lines(self, title: str, name: str) -> str:
         """A scenario's steps on a page, one per line, with their doc strings and data tables."""
@@ -330,6 +348,7 @@ class Sample:
 
 
 def _step_lines(steps: list[StepLine]) -> list[str]:
+    """Each step as a line, its doc string or data table indented under it."""
     lines: list[str] = []
     for step in steps:
         lines.append(f"{step['keyword']} {plain(step['text'])}")

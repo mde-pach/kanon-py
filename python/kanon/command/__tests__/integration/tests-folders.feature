@@ -40,6 +40,20 @@ Feature: Tests folders
     When I run "kanon check"
     Then the output is:
       """
-      kanon.toml: entry-point-missing: The entry point "Command line" is declared at src/shop/cli, which is not a folder.
+      kanon.toml: entry-point-missing: The entry point "Command line" is declared at src/shop/cli, which does not exist.
+      Found 1 violation.
+      """
+
+  Scenario: pytest collects every tests folder
+    Given an empty file "src/shop/__tests__/unit/cart.feature"
+    And the file "pyproject.toml":
+      """
+      [tool.pytest.ini_options]
+      testpaths = ["tests"]
+      """
+    When I run "kanon check"
+    Then the output is:
+      """
+      pyproject.toml:2: testpaths: pytest's testpaths (tests) leaves out src/shop/__tests__: its scenarios don't run with a plain pytest.
       Found 1 violation.
       """

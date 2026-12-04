@@ -1,0 +1,8 @@
+{% extends "_base/attribute.html.jinja" %}
+{#- Kanon: a constant's line is all its source; its file and line follow its description. -#}
+{% block contents scoped %}
+  {{ super() }}
+  {% if attribute.lineno %}
+    <p class="kanon-source-path"><code>{{ attribute|source_location }}:{{ attribute.lineno }}</code></p>
+  {% endif %}
+{% endblock contents %}

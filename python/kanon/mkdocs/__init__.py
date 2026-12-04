@@ -49,9 +49,46 @@ EXTENSIONS = (
     "pymdownx.details",
     "pymdownx.highlight",
     "pymdownx.superfences",
+    "pymdownx.inlinehilite",
+    "toc",
+)
+# Material's light and dark schemes, switched by the reader, following their system at first:
+# a project's own palette replaces them.
+PALETTE = [
+    {
+        "media": "(prefers-color-scheme: light)",
+        "scheme": "default",
+        "primary": "indigo",
+        "accent": "indigo",
+        "toggle": {"icon": "material/brightness-7", "name": "Switch to dark mode"},
+    },
+    {
+        "media": "(prefers-color-scheme: dark)",
+        "scheme": "slate",
+        "primary": "indigo",
+        "accent": "indigo",
+        "toggle": {"icon": "material/brightness-4", "name": "Switch to light mode"},
+    },
+]
+# Material's features the site is laid out with: tabs for its sections, each section's page
+# opening it, the navigation expanded, and code to copy.
+FEATURES = (
+    "navigation.instant",
+    "navigation.instant.progress",
+    "navigation.tracking",
+    "navigation.tabs",
+    "navigation.expand",
+    "navigation.indexes",
+    "navigation.top",
+    "navigation.footer",
+    "search.suggest",
+    "search.highlight",
+    "content.code.copy",
+    "toc.follow",
 )
 MARKDOWN_SPECIAL = "\\`*_[]<>#|{}"
 FORMAT = 3
+ROLES = "kanon.mkdocs.roles:SphinxRoles"
 TEMPLATES = Path(__file__).parent / "templates"
 # How mkdocstrings documents a folder's code, as the code reference was reviewed: the signature
 # heads each name, its types link, and the source is one tab away.
@@ -70,7 +107,39 @@ API_OPTIONS = {
     "show_labels": False,
     "show_symbol_type_heading": True,
     "show_symbol_type_toc": True,
+    # The page's title names the module already.
+    "show_root_toc_entry": False,
 }
+
+
+def _configure_mkdocstrings(config: MkDocsConfig) -> None:
+    """Set mkdocstrings' defaults for Kanon's pages: its templates, the code's folder, which names are shown.
+
+    Args:
+        config: The MkDocs configuration.
+    """
+    mkdocstrings = config.plugins.get("mkdocstrings")
+    if mkdocstrings is None:
+        return
+    # Kanon's templates lay the code out; Python's own documentation is linked from types.
+    if not mkdocstrings.config.get("custom_templates"):
+        mkdocstrings.config["custom_templates"] = str(TEMPLATES)
+    python = mkdocstrings.config["handlers"].setdefault("python", {})
+    # The code is where kanon.toml says it is.
+    project = load(str(Path(config.config_file_path).parent))
+    if project is not None:
+        python.setdefault("paths", [str(project.root / project.source)])
+    python.setdefault("inventories", ["https://docs.python.org/3/objects.inv"])
+    options = python.setdefault("options", {})
+    # Every name the filters keep is documented, with a docstring or without: a page
+    # that left out the undocumented ones would not show all the code it is about.
+    options.setdefault("show_if_no_docstring", True)
+    # mkdocstrings' own filters, and `__all__`, which lists names rather than being one.
+    options.setdefault("filters", ["!^_[^_]", "!^__all__$"])
+    # Docstrings written for Sphinx name objects with roles: shown as code, and linked.
+    extensions = options.setdefault("extensions", [])
+    if ROLES not in extensions:
+        extensions.append(ROLES)
 
 
 class KanonConfig(Config):  # type: ignore[no-untyped-call]  # MkDocs' Config is untyped
@@ -99,7 +168,7 @@ class KanonPlugin(BasePlugin[KanonConfig]):  # type: ignore[no-untyped-call]  # 
     # Before mkdocstrings reads its own configuration, so that it finds Kanon's templates.
     @event_priority(50)
     def on_config(self, config: MkDocsConfig) -> MkDocsConfig:
-        """Load the model, turn on the Markdown extensions it needs, and set the navigation.
+        """Load the model, turn on the extensions and features its pages need, and set the navigation.
 
         Args:
             config: The MkDocs configuration.
@@ -122,17 +191,16 @@ class KanonPlugin(BasePlugin[KanonConfig]):  # type: ignore[no-untyped-call]  # 
         for extension in EXTENSIONS:
             if extension not in config.markdown_extensions:
                 config.markdown_extensions.append(extension)
+        config.mdx_configs.setdefault("toc", {}).setdefault("permalink", True)
+        features = config.theme.get("features") or []
+        config.theme["features"] = [*features, *(feature for feature in FEATURES if feature not in features)]
+        if not config.theme.get("palette"):
+            config.theme["palette"] = PALETTE
         config.extra_css.append(STYLESHEET)
         config.extra_javascript.append(SCRIPT)
         if not config.nav:
             config.nav = [_nav_item(item) for item in site["nav"]]
-        mkdocstrings = config.plugins.get("mkdocstrings")
-        if mkdocstrings is not None:
-            # Kanon's templates lay the code out; Python's own documentation is linked from types.
-            if not mkdocstrings.config.get("custom_templates"):
-                mkdocstrings.config["custom_templates"] = str(TEMPLATES)
-            python = mkdocstrings.config["handlers"].setdefault("python", {})
-            python.setdefault("inventories", ["https://docs.python.org/3/objects.inv"])
+        _configure_mkdocstrings(config)
         return config
 
     def on_files(self, files: Files, config: MkDocsConfig) -> Files:
@@ -172,6 +240,42 @@ class KanonPlugin(BasePlugin[KanonConfig]):  # type: ignore[no-untyped-call]  # 
             The HTML, with those names linked.
         """
         return CODE_LINKS.sub(_link_names, html_text)
+
+    # After mkdocs-autorefs, which writes the links to other projects' documentation.
+    @event_priority(-100)
+    def on_post_page(self, output: str, *, config: MkDocsConfig, **_: object) -> str:
+        """Open the links that leave the site in a new tab.
+
+        Args:
+            output: The page's HTML.
+            config: The site's configuration, whose `site_url` says which links stay on the site.
+
+        Returns:
+            The HTML, with each link to another site opening in a new tab.
+        """
+        return _external_links(output, config.site_url or "")
+
+
+EXTERNAL_LINK = re.compile(r'<a (?![^>]*\btarget=)([^>]*\bhref="(https?://[^"]+)")')
+
+
+def _external_links(html_text: str, site_url: str) -> str:
+    """Open the links that leave the site in a new tab, as `target="_blank"` does.
+
+    Args:
+        html_text: The page's HTML.
+        site_url: The site's own address: links under it stay in the tab.
+
+    Returns:
+        The HTML, with each link to another site opening in a new tab.
+    """
+
+    def new_tab(match: re.Match[str]) -> str:
+        if site_url and match.group(2).startswith(site_url):
+            return match.group(0)
+        return f'<a target="_blank" rel="noopener" {match.group(1)}'
+
+    return EXTERNAL_LINK.sub(new_tab, html_text)
 
 
 def _link_names(match: re.Match[str]) -> str:
@@ -438,6 +542,9 @@ def _render(page: Page, *, api: bool, generated: Generated) -> str:
         The page's Markdown.
     """
     out = "" if page["kind"] in {"home", "document"} else f"# {_escape(page['title'])}\n\n"
+    if page["kind"] == "home":
+        # The home page has no sidebar, as Material lays out a landing page: its tab holds only it.
+        out = "---\nhide:\n  - navigation\n---\n\n" + out
     blocks = page["blocks"]
     for index, block in enumerate(blocks):
         following = blocks[index + 1] if index + 1 < len(blocks) else None

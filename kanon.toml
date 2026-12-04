@@ -14,6 +14,7 @@ path = "python/kanon/steps"
 [[entrypoint]]
 name = "kanon command"
 path = "python/kanon/command"
+interface_docs = "kanon --help"
 
 [[entrypoint]]
 name = "MkDocs plugin"

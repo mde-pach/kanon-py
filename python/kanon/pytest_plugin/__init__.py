@@ -13,6 +13,7 @@ In a project with a ``kanon.toml``, it:
 from __future__ import annotations
 
 import sys
+import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,7 +23,6 @@ import pytest_socket
 from kanon import _collection as collection
 from kanon import _isolation as isolation
 from kanon import _kanon
-from kanon._isolation import UnitIsolationError
 from kanon._project import Project, load
 from kanon._report import Pickle, Report
 from kanon.steps import _DEFINITIONS
@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
     from pytest_bdd.parser import Feature, Scenario, Step
 
+ASYNCIO_LOOP_SCOPE_UNSET = r'The configuration option "asyncio_default_fixture_loop_scope" is unset'
 STATE = pytest.StashKey["_State"]()
 PICKLE = pytest.StashKey[Pickle]()
 
@@ -77,6 +78,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
+@pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
     """Start Kanon in a project that has a ``kanon.toml``.
 
@@ -86,6 +88,10 @@ def pytest_configure(config: pytest.Config) -> None:
     project = load(str(config.rootpath))
     if project is None:
         return
+    if config.getini("asyncio_default_fixture_loop_scope") is None:
+        # Kanon brings pytest-asyncio, to run async steps: a project that doesn't use it gets
+        # no warning about one of its settings.
+        warnings.filterwarnings("ignore", message=ASYNCIO_LOOP_SCOPE_UNSET, category=pytest.PytestDeprecationWarning)
     source = str(project.root / project.source)
     if source not in sys.path:
         sys.path.insert(0, source)
@@ -199,26 +205,6 @@ def pytest_bdd_before_step(request: pytest.FixtureRequest, step: Step) -> None:
         raise AmbiguousStepError(message)
 
 
-@pytest.hookimpl(wrapper=True)
-def pytest_fixture_setup(
-    fixturedef: pytest.FixtureDef[object], request: pytest.FixtureRequest
-) -> Generator[None, object, object]:
-    """Note each fixture as pytest sets it up, for the pages.
-
-    Args:
-        fixturedef: The fixture's definition.
-        request: pytest's request for the fixture.
-
-    Returns:
-        The fixture's value.
-    """
-    value = yield
-    state = _state(request.config)
-    if state is not None and state.report is not None:
-        state.report.fixture_definitions.setdefault(fixturedef.argname, fixturedef)
-    return value
-
-
 def pytest_bdd_before_step_call(request: pytest.FixtureRequest, step_func: Callable[..., object]) -> None:
     """Record the fixtures a step uses, for the pages.
 
@@ -230,8 +216,11 @@ def pytest_bdd_before_step_call(request: pytest.FixtureRequest, step_func: Calla
     if state is None or state.report is None:
         return
     definition = state.report.definition(step_func)
+    # The fixtures as pytest finds them for this test: the last definition of a name, the one
+    # nearest the test, is the one it gets.
+    manager = request._fixturemanager  # noqa: SLF001  # pytest offers no public access
     for name in definition.fixtures if definition else []:
-        state.report.fixture(name)
+        state.report.fixture(name, lambda each: manager.getfixturedefs(each, request.node))
 
 
 def _record(request: pytest.FixtureRequest, step: Step, function: Callable[..., object] | None, status: str) -> None:
@@ -308,9 +297,6 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
 
     Returns:
         What pytest's own call hook returned.
-
-    Raises:
-        UnitIsolationError: When the scenario ran another folder's code.
     """
     state = _state(item.config)
     level, owner = _level(item)
@@ -323,7 +309,8 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
     finally:
         files = state.recorder.stop(item.nodeid, owner)
     if files:
-        raise UnitIsolationError(isolation.message(files))
+        # The message says it all: Kanon's own code is no part of the failure.
+        pytest.fail(isolation.message(files), pytrace=False)
     return result
 
 
