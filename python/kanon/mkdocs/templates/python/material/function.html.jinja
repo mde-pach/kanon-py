@@ -1,0 +1,30 @@
+{% extends "_base/function.html.jinja" %}
+{#- Kanon: under the signature, two tabs: the docstring as documentation, or the source it comes from. -#}
+{% block contents scoped %}
+{% if config.show_source and function.source %}
+  {% set tab = html_id|replace(".", "-") %}
+  <div class="tabbed-set tabbed-alternate kanon-doc-tabs" data-tabs="1:2">
+    <input checked="checked" id="{{ tab }}--definition" name="{{ tab }}--tabs" type="radio">
+    <input id="{{ tab }}--source" name="{{ tab }}--tabs" type="radio">
+    <div class="tabbed-labels">
+      <label for="{{ tab }}--definition">Definition</label>
+      <label for="{{ tab }}--source">Source</label>
+    </div>
+    <div class="tabbed-content">
+      <div class="tabbed-block">
+        {% with docstring_sections = function.docstring.parsed %}
+          {% include "docstring.html.jinja" with context %}
+        {% endwith %}
+      </div>
+      <div class="tabbed-block">
+        {{ function.source|highlight(language="python", linestart=function.lineno or 0, linenums=True, id_prefix=html_id ~ "--source--") }}
+        <p class="kanon-source-path"><code>{{ function|source_location }}:{{ function.lineno }}</code></p>
+      </div>
+    </div>
+  </div>
+{% else %}
+        {% with docstring_sections = function.docstring.parsed %}
+          {% include "docstring.html.jinja" with context %}
+        {% endwith %}
+{% endif %}
+{% endblock contents %}

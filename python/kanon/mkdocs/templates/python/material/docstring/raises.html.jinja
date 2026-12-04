@@ -1,0 +1,19 @@
+{% extends "_base/docstring/raises.html.jinja" %}
+{#- Kanon: each exception, linked, then when it is raised; laid out as the parameters are. -#}
+{% block list_style scoped %}
+  <p><span class="doc-section-title">{{ lang.t(section.title) or lang.t("Raises:") }}</span></p>
+  <ul class="kanon-doc-list">
+    {% for raises in section.value %}
+      <li class="doc-section-item field-body">
+        {% if raises.annotation %}
+          {% with expression = raises.annotation, backlink_type = "raised-by" %}
+            <code>{% include "expression.html.jinja" with context %}</code>
+          {% endwith %}
+        {% endif %}
+        <div class="doc-md-description">
+          {{ raises.description|convert_markdown(heading_level, html_id, autoref_hook=autoref_hook) }}
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+{% endblock list_style %}

@@ -3,20 +3,29 @@
 ``given``, ``when`` and ``then`` take a Cucumber Expression. The values it matches are passed
 to the step function's first parameters, in order, as Cucumber does. The
 remaining parameters are pytest fixtures; ``datatable`` and ``docstring`` are pytest-bdd's.
+
+A step function may be ``async def``. It runs on the event loop pytest-asyncio gives the test,
+the loop its async fixtures run on, and what it sets in context variables stays set for the
+next steps, as pytest-asyncio does for its async fixtures.
 """
 
 from __future__ import annotations
 
+import contextvars
+import functools
 import inspect
 from collections.abc import Callable  # noqa: TC003  # used at run time by the dataclass
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ParamSpec, TypeVar
+from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
 
 import pytest_bdd
 from cucumber_expressions.expression import CucumberExpression
 from cucumber_expressions.parameter_type_registry import ParameterTypeRegistry
 from pytest_bdd.parsers import StepParser
+
+if TYPE_CHECKING:
+    import pytest
 
 P = ParamSpec("P")
 T = TypeVar("T")
@@ -94,6 +103,55 @@ class _CucumberExpressionParser(StepParser):
         return self.expression.match(name) is not None
 
 
+def _on_test_loop(function: Callable[..., Any]) -> Callable[..., Any]:
+    """Wrap an async step function so that pytest-bdd, which calls steps synchronously, can run it.
+
+    Args:
+        function: The ``async def`` step function.
+
+    Returns:
+        A function with the same parameters, and ``request``, that runs it on the test's loop.
+    """
+    signature = inspect.signature(function)
+    asks_request = "request" in signature.parameters
+
+    @functools.wraps(function)
+    def run(*args: object, **kwargs: object) -> object:
+        request = cast("pytest.FixtureRequest", kwargs["request"] if asks_request else kwargs.pop("request"))
+        scope = request.config.getini("asyncio_default_test_loop_scope") or "function"
+        # pytest-asyncio's runner for the test: the one its async fixtures run on. It has no
+        # public name, so a step reaches it as pytest-asyncio's own fixtures do.
+        runner = request.getfixturevalue(f"_{scope}_scoped_runner")
+        context = contextvars.copy_context()
+        result = runner.run(function(*args, **kwargs), context=context)
+        _keep_context(context, request)
+        return result
+
+    if not asks_request:
+        request = inspect.Parameter("request", inspect.Parameter.POSITIONAL_OR_KEYWORD)
+        run.__signature__ = signature.replace(  # type: ignore[attr-defined]
+            parameters=[*signature.parameters.values(), request]
+        )
+    return run
+
+
+def _keep_context(context: contextvars.Context, request: pytest.FixtureRequest) -> None:
+    """Set in the test's context what a step set in its own, until the test ends."""
+    current = contextvars.copy_context()
+    tokens = [
+        variable.set(value)
+        for variable, value in context.items()
+        if variable not in current or current[variable] is not value
+    ]
+
+    def reset() -> None:
+        for token in reversed(tokens):
+            token.var.reset(token)
+
+    if tokens:
+        request.addfinalizer(reset)
+
+
 def _parameter_count(expression: str) -> int:
     return len(CucumberExpression(expression, PARAMETER_TYPES).tree_regexp.group_builder.children)
 
@@ -119,9 +177,11 @@ def _define(keyword: str, expression: str, target_fixture: str | None) -> Callab
                 function=function,
             )
         )
+        step = _on_test_loop(function) if inspect.iscoroutinefunction(function) else function
+        _DEFINITIONS[-1].function = step
         register = REGISTER[keyword]
         parser = _CucumberExpressionParser(expression, values)
-        return register(parser, target_fixture=target_fixture, stacklevel=2)(function)
+        return register(parser, target_fixture=target_fixture, stacklevel=2)(step)
 
     return decorator
 

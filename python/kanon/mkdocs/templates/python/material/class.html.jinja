@@ -1,0 +1,99 @@
+{% extends "_base/class.html.jinja" %}
+{#- A class without a constructor of its own is headed as Python declares it: `class Name(Base)`. -#}
+{% block heading scoped %}
+  {% if config.show_symbol_type_heading %}<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>{% endif %}
+  <span class="doc doc-object-name doc-class-name">{{ class_name }}</span>
+  {%- if "__init__" not in all_members and class.bases -%}
+    (<span class="kanon-bases">{% for expression in class.bases %}{% include "expression.html.jinja" with context %}{% if not loop.last %}, {% endif %}{% endfor %}</span>)
+  {%- endif %}
+{% endblock heading %}
+{#- Kanon: under the signature, two tabs: the docstring as documentation, or the source; the members follow. -#}
+{% block contents scoped %}
+{% if config.show_source and class.source %}
+  {% set tab = html_id|replace(".", "-") %}
+  <div class="tabbed-set tabbed-alternate kanon-doc-tabs" data-tabs="1:2">
+    <input checked="checked" id="{{ tab }}--definition" name="{{ tab }}--tabs" type="radio">
+    <input id="{{ tab }}--source" name="{{ tab }}--tabs" type="radio">
+    <div class="tabbed-labels">
+      <label for="{{ tab }}--definition">Definition</label>
+      <label for="{{ tab }}--source">Source</label>
+    </div>
+    <div class="tabbed-content">
+      <div class="tabbed-block">
+  {% if config.show_bases and class.bases and "__init__" in all_members %}
+    <p class="doc doc-class-bases">
+      Bases: {% for expression in class.bases -%}
+        <code>
+          {%- with backlink_type = "subclassed-by" -%}
+            {%- include "expression.html.jinja" with context -%}
+          {%- endwith -%}
+        </code>{% if not loop.last %}, {% endif %}
+      {% endfor -%}
+    </p>
+  {% endif %}
+  {% with docstring_sections = class.docstring.parsed %}
+    {% include "docstring.html.jinja" with context %}
+  {% endwith %}
+
+      </div>
+      <div class="tabbed-block">
+        {#- Kanon: the class's own source; the methods documented below it show theirs. -#}
+        {%- set skip = namespace(ranges=[]) -%}
+        {#- The methods documented below it: those mkdocstrings shows, the merged __init__ aside. -#}
+        {%- for member in class.functions|filter_objects(filters=config.filters, members_list=none, inherited_members=false, keep_no_docstrings=config.show_if_no_docstring) if not member.is_alias and not (member.name == "__init__" and config.merge_init_into_class) -%}
+          {%- set start = namespace(line=member.decorators[0].lineno if member.decorators else member.lineno, open=true) -%}
+          {#- The comment lines right above a method belong to it. -#}
+          {%- for number in range(start.line - 1, class.lineno, -1) -%}
+            {%- if start.open and class.lines[number - class.lineno].strip().startswith("#") -%}
+              {%- set start.line = number -%}
+            {%- else -%}{%- set start.open = false -%}{%- endif -%}
+          {%- endfor -%}
+          {%- set skip.ranges = skip.ranges + [[start.line, member.endlineno]] -%}
+        {%- endfor -%}
+        {#- What is left, in stretches of consecutive lines, each numbered from its own first line. -#}
+        {%- set own = namespace(chunks=[], lines=[], start=none) -%}
+        {%- for line in class.lines -%}
+          {%- set number = class.lineno + loop.index0 -%}
+          {%- set hidden = namespace(value=false) -%}
+          {%- for range in skip.ranges -%}
+            {%- if range[0] <= number and number <= range[1] -%}{%- set hidden.value = true -%}{%- endif -%}
+          {%- endfor -%}
+          {%- if hidden.value -%}
+            {%- if own.lines -%}{%- set own.chunks = own.chunks + [[own.start, own.lines]] -%}{%- endif -%}
+            {%- set own.lines = [] -%}{%- set own.start = none -%}
+          {%- elif own.lines or line.strip() -%}
+            {%- if own.start is none -%}{%- set own.start = number -%}{%- endif -%}
+            {%- set own.lines = own.lines + [line] -%}
+          {%- endif -%}
+        {%- endfor -%}
+        {%- if own.lines -%}{%- set own.chunks = own.chunks + [[own.start, own.lines]] -%}{%- endif -%}
+        {%- for chunk in own.chunks -%}
+          {%- set text = chunk[1]|join("\n") -%}
+          {%- if text.strip() -%}
+        {{ text.rstrip()|highlight(language="python", linestart=chunk[0], linenums=True, dedent=False, id_prefix=html_id ~ "--source-" ~ loop.index ~ "--") }}
+          {%- endif -%}
+        {%- endfor %}
+        <p class="kanon-source-path"><code>{{ class|source_location }}:{{ class.lineno }}</code></p>
+      </div>
+    </div>
+  </div>
+{% else %}
+  {% if config.show_bases and class.bases and "__init__" in all_members %}
+    <p class="doc doc-class-bases">
+      Bases: {% for expression in class.bases -%}
+        <code>
+          {%- with backlink_type = "subclassed-by" -%}
+            {%- include "expression.html.jinja" with context -%}
+          {%- endwith -%}
+        </code>{% if not loop.last %}, {% endif %}
+      {% endfor -%}
+    </p>
+  {% endif %}
+  {% with docstring_sections = class.docstring.parsed %}
+    {% include "docstring.html.jinja" with context %}
+  {% endwith %}
+{% endif %}
+  {% set root = False %}
+  {% set heading_level = heading_level + 1 %}
+  {% include "children.html.jinja" with context %}
+{% endblock contents %}

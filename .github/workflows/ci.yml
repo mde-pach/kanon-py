@@ -34,7 +34,7 @@ jobs:
       - run: .venv/bin/ruff check
       - run: .venv/bin/ruff format --check
       - run: .venv/bin/mypy
-      - name: The core's shared features
-        run: .venv/bin/pytest tests
+      - name: The package's scenarios, beside its entry points
+        run: .venv/bin/pytest
       - name: Kanon's checks on this package
         run: .venv/bin/kanon check

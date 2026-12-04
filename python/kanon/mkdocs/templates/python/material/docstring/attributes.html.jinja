@@ -1,0 +1,15 @@
+{% extends "_base/docstring/attributes.html.jinja" %}
+{#- Kanon: a class's signature already shows its fields' types, linked; the list gives each name and description. -#}
+{% block list_style scoped %}
+  <p><span class="doc-section-title">{{ section.title or lang.t("Attributes:") }}</span></p>
+  <ul class="kanon-doc-list">
+    {% for attribute in section.value %}
+      <li class="doc-section-item field-body">
+        <code>{{ attribute.name }}</code>
+        <div class="doc-md-description">
+          {{ attribute.description|convert_markdown(heading_level, html_id, autoref_hook=autoref_hook|default(AutorefsHook(obj[attribute.name], config))) }}
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+{% endblock list_style %}

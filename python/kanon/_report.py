@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import functools
 import importlib.metadata
 import inspect
 import json
 import time
 from dataclasses import asdict, dataclass, field
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 from kanon._gherkin import parse
 from kanon.steps import _DEFINITIONS, _StepDefinition
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping, Sequence
 
     import pytest
     from pytest_bdd.parser import Step
@@ -136,9 +138,15 @@ class Fixture:
     library_docs: str | None
 
 
+@functools.cache
+def _distributions() -> Mapping[str, list[str]]:
+    # Reading every installed package's metadata takes about half a second: once per run.
+    return importlib.metadata.packages_distributions()
+
+
 def _library(module_name: str) -> tuple[str | None, str | None]:
     top = module_name.split(".", 1)[0]
-    distributions = importlib.metadata.packages_distributions().get(top, [top])
+    distributions = _distributions().get(top, [top])
     name = distributions[0] if distributions else top
     try:
         metadata = importlib.metadata.metadata(name)
@@ -168,9 +176,8 @@ class Report:
         self.used: dict[str, _StepDefinition] = {}
         self.test_cases: dict[str, Message] = {}
         self.finished: list[Message] = []
-        self.fixtures: dict[str, Fixture] = {}
-        # Every fixture pytest has set up in this session, by name.
-        self.fixture_definitions: dict[str, pytest.FixtureDef[object]] = {}
+        # The fixtures steps used, by name and file: folders may each define one of the same name.
+        self.fixtures: dict[tuple[str, str | None], Fixture] = {}
         # The feature files this session collected or ran: the report covers only those.
         self.uris: set[str] = set()
 
@@ -230,25 +237,33 @@ class Report:
             }
         )
 
-    def fixture(self, name: str) -> None:
+    def fixture(self, name: str, definitions: Callable[[str], Sequence[pytest.FixtureDef[Any]] | None]) -> None:
         """Record a fixture a step uses, and the fixtures it depends on.
 
         Args:
             name: The fixture's name.
+            definitions: Finds a name's fixture definitions for the test, as pytest does: the
+                last is the one the test gets.
         """
-        if name in self.fixtures or name == "request":
+        candidates = definitions(name) if name != "request" else None
+        if not candidates:
             return
-        definition = self.fixture_definitions.get(name)
-        if definition is None:
-            return
+        definition = candidates[-1]
         function = definition.func
         source = inspect.getsourcefile(function)
+        # The project's own fixtures are in its files, a root conftest.py included; an installed
+        # package is a library, even inside the project folder.
         relative = self.project.relative(source) if source else None
-        if relative not in self.project.files:
-            relative = None  # a library, even when installed inside the project folder
+        if relative is not None and "site-packages" in PurePosixPath(relative).parts:
+            relative = None
         library, docs = (None, None) if relative else _library(function.__module__)
+        if library == "pytest":
+            # pytest documents each of its fixtures at its own anchor.
+            docs = f"https://docs.pytest.org/en/stable/reference/reference.html#std-fixture-{name}"
+        if (name, relative) in self.fixtures:
+            return
         uses = [argument for argument in definition.argnames if argument != "request"]
-        self.fixtures[name] = Fixture(
+        self.fixtures[name, relative] = Fixture(
             name=name,
             path=relative,
             line=inspect.getsourcelines(function)[1] if relative else None,
@@ -260,7 +275,7 @@ class Report:
         )
         if relative:
             for dependency in uses:
-                self.fixture(dependency)
+                self.fixture(dependency, definitions)
 
     def json(self, *, success: bool) -> str:
         """Build the run report the core reads.

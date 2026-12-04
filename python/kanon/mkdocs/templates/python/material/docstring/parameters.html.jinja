@@ -1,0 +1,15 @@
+{% extends "_base/docstring/parameters.html.jinja" %}
+{#- Kanon: the signature already shows each parameter's type, linked; the list gives its name and description. -#}
+{% block list_style scoped %}
+  <p><span class="doc-section-title">{{ section.title or lang.t("Parameters:") }}</span></p>
+  <ul class="kanon-doc-list">
+    {% for parameter in section.value %}
+      <li class="doc-section-item field-body">
+        <code>{{ parameter.name }}</code>
+        <div class="doc-md-description">
+          {{ parameter.description|convert_markdown(heading_level, html_id, autoref_hook=autoref_hook) }}
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+{% endblock list_style %}

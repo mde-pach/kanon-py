@@ -17,4 +17,5 @@ datamodel-codegen \
   --use-field-description \
   --enum-field-as-literal all \
   --disable-timestamp \
+  --custom-file-header '"""The types of the documentation model, generated from the JSON Schema of the core by datamodel-code-generator."""' \
   2>/dev/null

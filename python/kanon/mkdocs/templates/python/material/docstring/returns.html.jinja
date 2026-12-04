@@ -1,0 +1,12 @@
+{% extends "_base/docstring/returns.html.jinja" %}
+{#- Kanon: the signature already shows the return type, linked; the section says what is returned. -#}
+{% block list_style scoped %}
+  {% for returns in section.value %}
+    <div class="kanon-doc-line">
+      <span class="doc-section-title">{{ section.title or lang.t("Returns:") }}</span>
+      <div class="doc-md-description">
+        {{ returns.description|convert_markdown(heading_level, html_id, autoref_hook=autoref_hook) }}
+      </div>
+    </div>
+  {% endfor %}
+{% endblock list_style %}

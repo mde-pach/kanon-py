@@ -14,6 +14,7 @@ dependencies = [
     "gherkin-official>=43.0",
     "pydoclint>=0.12",
     "pytest>=9.2",
+    "pytest-asyncio>=1.5",
     "pytest-bdd>=9.0.1",
     "pytest-socket>=0.8.1",
 ]
@@ -24,7 +25,7 @@ Documentation = "https://mde-pach.github.io/kanon-py/"
 Repository = "https://github.com/mde-pach/kanon-py"
 
 [project.scripts]
-kanon = "kanon.__main__:main"
+kanon = "kanon.command:main"
 
 [project.entry-points.pytest11]
 kanon = "kanon.pytest_plugin"
@@ -43,6 +44,8 @@ mkdocs = [
 python-source = "python"
 module-name = "kanon._kanon"
 manifest-path = "Cargo.toml"
+# The scenarios beside the code test the package; they are not part of it.
+exclude = ["python/kanon/**/__tests__/**"]
 
 [dependency-groups]
 dev = [
@@ -62,8 +65,9 @@ style = "google"
 [tool.mypy]
 strict = true
 python_version = "3.11"
-files = ["python/kanon", "tests"]
-mypy_path = "python"
+files = ["python/kanon", "conftest.py"]
+# conftest.py, at the root, is the sample project the scenarios' steps work on.
+mypy_path = "python:."
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
@@ -88,12 +92,16 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "*.pyi" = ["PYI021"]  # docstrings in the native module's stub show in editors
-"tests/*" = [
+"**/__tests__/**" = [
     "D1",      # step functions are documented by the scenarios they run
-    "INP001",  # pytest's rootdir-based test modules, not a package
+    "INP001",  # step files are loaded by the plugin, not imported as a package
     "S101",    # pytest's assert
     "S603",    # running the sample project's pytest
     "PLR2004", # expected values in scenarios
+]
+"conftest.py" = [
+    "S101",    # pytest's assert
+    "S603",    # running the sample project's pytest and MkDocs
 ]
 
 [tool.ruff.lint.pydocstyle]

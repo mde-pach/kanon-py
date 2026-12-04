@@ -1,0 +1,324 @@
+/* Kanon's classes under MkDocs Material, in light and dark schemes. */
+.md-typeset .kanon-meta {
+  font-size: 0.65rem;
+  color: var(--md-default-fg-color--light);
+  margin-top: -0.3em;
+}
+.md-typeset .kanon-label {
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: var(--md-default-fg-color--light);
+  margin: 0.2em 0;
+}
+.md-typeset .kanon-keyword {
+  font-size: 0.55rem;
+  font-weight: 700;
+  color: var(--md-primary-bg-color);
+  background: var(--md-primary-fg-color);
+  border-radius: 0.15rem;
+  padding: 0.05rem 0.3rem;
+  margin-right: 0.4rem;
+  vertical-align: middle;
+}
+.md-typeset .kanon-value {
+  color: var(--md-code-hl-string-color);
+  font-weight: 600;
+}
+.md-typeset .kanon-placeholder {
+  font-family: var(--md-code-font-family);
+  font-size: 0.85em;
+  color: var(--md-code-hl-number-color);
+  background: var(--md-code-bg-color);
+  padding: 0.05rem 0.2rem;
+  border-radius: 0.1rem;
+}
+.md-typeset .kanon-superseded,
+.md-typeset .kanon-superseded a {
+  color: var(--md-default-fg-color--lighter);
+}
+.md-typeset ul li > a[href^="#step-"] {
+  color: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+/* "About these docs" is the last tab: it sits at the right end of the tab bar. */
+.md-tabs__list > .md-tabs__item:last-child {
+  margin-left: auto;
+}
+/* A step opens on the step definition that ran it. */
+.md-typeset details.kanon-step {
+  border: none;
+  box-shadow: none;
+  background: none;
+  margin: 0.1em 0;
+  padding: 0;
+  font-size: inherit;
+}
+.md-typeset details.kanon-step > summary {
+  background: none;
+  border: none;
+  font-weight: normal;
+  padding: 0.15em 0 0.15em 1.3rem;
+  cursor: pointer;
+}
+.md-typeset details.kanon-step > summary::before {
+  display: none;
+}
+.md-typeset details.kanon-step > summary::after {
+  left: 0;
+  right: auto;
+  top: 0.3em;
+  color: var(--md-default-fg-color--lighter);
+}
+.md-typeset details.kanon-step > summary:hover::after {
+  color: var(--md-accent-fg-color);
+}
+/* Open, the step stays where it was; what opens lines up under its text. */
+.md-typeset details.kanon-step[open] {
+  margin: 0.1em 0 0.8em;
+  padding: 0;
+}
+.md-typeset details.kanon-step[open] > :not(summary) {
+  margin-left: 1.3rem;
+}
+.md-typeset .kanon-step-argument {
+  margin: 0 0 0.6em;
+}
+/* Links shown as chips: the fixtures and support code something uses. */
+.md-typeset .kanon-chips {
+  font-size: 0.7rem;
+  color: var(--md-default-fg-color--light);
+}
+.md-typeset .kanon-chips a {
+  display: inline-block;
+  border: 0.05rem solid var(--md-default-fg-color--lighter);
+  border-radius: 1rem;
+  padding: 0 0.55em;
+  margin: 0.1em 0.15em;
+  text-decoration: none;
+}
+.md-typeset .kanon-chips a:hover {
+  border-color: var(--md-accent-fg-color);
+}
+.md-typeset .kanon-chips a code {
+  background: none;
+  padding: 0;
+  font-size: 0.95em;
+}
+/* Names in code that lead elsewhere: fixtures and support code in one colour, Kanon's names in another. */
+:root {
+  --kanon-fixture-color: #b45309;
+  --kanon-concept-color: #0f766e;
+}
+[data-md-color-scheme="slate"] {
+  --kanon-fixture-color: #fbbf24;
+  --kanon-concept-color: #2dd4bf;
+}
+.md-typeset .highlight a.kanon-fixture,
+.md-typeset .highlight a.kanon-support,
+.md-typeset .highlight .kanon-defines {
+  color: var(--kanon-fixture-color);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.md-typeset .highlight a.kanon-concept {
+  color: var(--kanon-concept-color);
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+.md-typeset .highlight a:is(.kanon-fixture, .kanon-support, .kanon-concept):hover {
+  text-decoration-thickness: 0.15em;
+}
+/* The step a link led to: the value it defines is marked. */
+.md-typeset details.kanon-step.kanon-target .kanon-defines {
+  background: color-mix(in srgb, var(--kanon-fixture-color) 25%, transparent);
+  outline: 0.1rem solid var(--kanon-fixture-color);
+  border-radius: 0.1rem;
+}
+/* The file a block of code is in, under it. */
+.md-typeset .kanon-source {
+  margin-top: -0.6em;
+}
+/* A step a link leads to is not hidden under the header. */
+.md-typeset details.kanon-step {
+  scroll-margin-top: 3.6rem;
+}
+/* The code reference, as rustdoc, Sphinx and Polars lay it out: the signature heads each name, its file and line
+   sit right under it and open on the source, and the description is indented under it, with members under their
+   class. */
+.md-typeset .doc-object {
+  position: relative;
+  margin-top: 2.2rem;
+}
+/* The heading stays for links and the table of contents; the signature shows in its place. */
+.md-typeset .doc-object .doc-heading:has(+ .doc-signature) {
+  position: absolute;
+  top: 0;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  opacity: 0;
+}
+.md-typeset .doc-signature {
+  margin: 0;
+}
+.md-typeset .doc-signature pre > code {
+  font-size: 0.8rem;
+  padding: 0.6em 0.9em;
+  border-left: 0.15rem solid var(--md-accent-fg-color);
+}
+.md-typeset .doc-function > details > summary > .doc-signature code::before,
+.md-typeset .doc-class > details > summary > .doc-signature code::before {
+  color: var(--md-code-hl-keyword-color);
+}
+.md-typeset .doc-function > details > summary > .doc-signature code::before {
+  content: "def ";
+}
+.md-typeset .doc-class > details > summary > .doc-signature code::before {
+  content: "class ";
+}
+.md-typeset div.doc-contents:not(.first) {
+  padding-left: 1.2rem;
+  border-left: 0.05rem solid var(--md-typeset-table-color);
+  margin-left: 0.15rem;
+}
+/* Under the signature, two tabs: the docstring as documentation, or its source, with the file and line under it. */
+.md-typeset .kanon-doc-tabs {
+  margin: 0 0 0.6em;
+}
+.md-typeset .kanon-doc-tabs > .tabbed-labels > label {
+  font-size: 0.62rem;
+  padding: 0.45em 0.8em 0.35em;
+}
+.md-typeset .kanon-doc-tabs > .tabbed-content > .tabbed-block > :first-child {
+  margin-top: 0.7em;
+}
+.md-typeset .kanon-doc-tabs .highlight {
+  margin-bottom: 0.3em;
+}
+.md-typeset .kanon-source-path {
+  margin: 0;
+  font-size: 0.65rem;
+  color: var(--md-default-fg-color--light);
+}
+/* Parameters and attributes: name, then description. Returns: one line. */
+.md-typeset ul.kanon-doc-list {
+  list-style: none;
+  margin-left: 0;
+  padding-left: 0;
+}
+.md-typeset ul.kanon-doc-list > li {
+  margin-left: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 0.8em;
+}
+.md-typeset ul.kanon-doc-list > li > .doc-md-description > p {
+  margin: 0;
+}
+.md-typeset .kanon-doc-line {
+  display: flex;
+  gap: 0.6em;
+  margin: 0.8em 0;
+}
+.md-typeset .kanon-doc-line > .doc-md-description > p {
+  margin: 0;
+}
+/* A class without a constructor: its heading reads as its declaration, styled as a signature. */
+.md-typeset .doc-class > details > summary > .doc-heading:not(:has(+ .doc-signature)) {
+  font-family: var(--md-code-font-family);
+  font-size: 0.8rem;
+  font-weight: 400;
+  letter-spacing: normal;
+  background: var(--md-code-bg-color);
+  border-left: 0.15rem solid var(--md-accent-fg-color);
+  padding: 0.6em 0.9em;
+  margin: 0;
+}
+.md-typeset .doc-class > details > summary > .doc-heading:not(:has(+ .doc-signature)) .doc-symbol-heading {
+  display: none;
+}
+.md-typeset .doc-class > details > summary > .doc-heading:not(:has(+ .doc-signature))::before {
+  content: "class";
+  color: var(--md-code-hl-keyword-color);
+  margin-right: -0.3em;
+}
+.md-typeset .doc-class > details > summary > .doc-heading:not(:has(+ .doc-signature)) .doc-class-name {
+  color: var(--md-code-hl-function-color);
+}
+/* A documented name folds on its signature: the line opens and closes it, with its permanent link and an arrow at
+   the right. No copy button: the signature is read, not pasted. */
+.md-typeset details.kanon-object {
+  border: none;
+  box-shadow: none;
+  background: none;
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  overflow: visible;
+}
+.md-typeset details.kanon-object > summary {
+  display: block;
+  position: relative;
+  background: none;
+  border: none;
+  padding: 0;
+  font-weight: inherit;
+  cursor: pointer;
+}
+.md-typeset details.kanon-object > summary::before {
+  display: none;
+}
+.md-typeset details.kanon-object > summary::after {
+  top: 0.62rem;
+  right: 0.7rem;
+  left: auto;
+  color: var(--md-default-fg-color--lighter);
+}
+.md-typeset details.kanon-object > summary:hover::after {
+  color: var(--md-accent-fg-color);
+}
+.md-typeset details.kanon-object > summary > .doc-heading:not(:has(+ .doc-signature)) {
+  padding-right: 3.2rem;
+}
+.md-typeset details.kanon-object > summary .doc-signature pre > code {
+  padding-right: 3.2rem;
+}
+.md-typeset details.kanon-object > summary > .headerlink {
+  position: absolute;
+  top: 0.62rem;
+  right: 2rem;
+  height: 1rem;
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1rem;
+  opacity: 0;
+}
+.md-typeset details.kanon-object > summary:hover > .headerlink {
+  opacity: 1;
+}
+.md-typeset .doc-signature .md-code__nav,
+.md-typeset .doc-signature .md-code__button,
+.md-typeset .doc-signature .md-clipboard {
+  display: none;
+}
+.md-typeset details.kanon-object:not([open]) {
+  margin-bottom: 0;
+}
+/* Members sit close together, like the lines of a list; opening one adds room under it, never above, so its line
+   stays where it is. */
+.md-typeset .doc-children > .doc-object {
+  margin-top: 0.6rem;
+}
+.md-typeset .doc-children details.kanon-object[open] {
+  margin-bottom: 1.6rem;
+}
+.md-typeset details.kanon-object > summary,
+.md-typeset details.kanon-object[open] > summary,
+.md-typeset details.kanon-object:not([open]) > summary {
+  margin: 0;
+}
+/* The signature's block has no margin of its own, so its line, arrow and permanent link line up. */
+.md-typeset .doc-signature pre {
+  margin: 0;
+}

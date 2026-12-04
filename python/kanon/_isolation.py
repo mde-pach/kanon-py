@@ -16,10 +16,6 @@ if TYPE_CHECKING:
     from kanon._project import Project
 
 
-class UnitIsolationError(AssertionError):
-    """A unit scenario ran code from another folder."""
-
-
 class Recorder:
     """Records the code each unit scenario runs."""
 
